@@ -45,9 +45,8 @@
 <div class="container">
   <h1>🏭 生產線 Cycle Time 與【計算步驟 3】互動分析器</h1>
 
-  <!-- 1. CSV 上傳區 -->
   <div class="card">
-    <h2>1. 上傳 CSV 檔案（支援 duration_sec 與多場次資料）</h2>
+    <h2>1. 上傳 CSV 檔案（相容多種欄位名稱、站別與格式）</h2>
     <div class="controls">
       <label for="csvFileInput"><strong>選擇 CSV 檔：</strong></label>
       <input type="file" id="csvFileInput" accept=".csv,text/csv" />
@@ -58,10 +57,12 @@
       <button class="secondary" onclick="loadSample()">還原預設 G12-T1 資料</button>
     </div>
     <div class="source-tag" id="dataSourceTag">目前資料來源：尚未載入</div>
+    <p style="font-size: 0.85rem; color: var(--muted); margin-bottom: 0;">
+      支援站別欄（<code>station</code>、<code>工作站</code>、<code>站別</code>）與秒數欄（<code>duration_sec</code>、<code>cycle_time</code>、<code>作業秒數</code>、<code>工時</code>、<code>秒數</code>、<code>ct</code>），可自動略過摘要列與空白列。
+    </p>
     <div id="errorBox" class="error"></div>
   </div>
 
-  <!-- 2. 計算步驟 3 專屬呈現區 -->
   <div class="card">
     <h2>2. 【計算步驟 3】整體生產活動 Cycle Time 與產出分析</h2>
     <div class="grid-3">
@@ -83,7 +84,6 @@
     </div>
   </div>
 
-  <!-- 3. 各工站作業時間與瓶頸分析 -->
   <div class="card">
     <h2>3. 各工作站作業 Cycle Time 與瓶頸站判定</h2>
     <p id="bottleneckSummary" style="font-weight: 600; color: var(--danger);"></p>
@@ -133,8 +133,20 @@ function cleanCell(val) {
 function parseTimestampMs(str) {
   const cleaned = cleanCell(str);
   if (!cleaned) return null;
-  const ts = Date.parse(cleaned);
-  return isNaN(ts) ? null : ts;
+  const isoTs = Date.parse(cleaned);
+  if (!isNaN(isoTs)) return isoTs;
+
+  const isPM = cleaned.includes("下午") || /PM$/i.test(cleaned);
+  const isAM = cleaned.includes("上午") || /AM$/i.test(cleaned);
+  const timePart = cleaned.replace(/上午|下午|AM|PM/gi, "").trim();
+  const parts = timePart.split(":").map(Number);
+  if (parts.length >= 2 && !parts.some(isNaN)) {
+    let h = parts[0], m = parts[1], s = parts[2] || 0;
+    if (isPM && h < 12) h += 12;
+    if (isAM && h === 12) h = 0;
+    return ((h * 3600) + (m * 60) + s) * 1000;
+  }
+  return null;
 }
 
 function parseCSV(text) {
@@ -143,37 +155,35 @@ function parseCSV(text) {
   if (lines.length < 2) throw new Error("CSV 內容不足，至少需要標題列與一筆資料。");
 
   const headers = lines[0].split(",").map(h => cleanCell(h).toLowerCase());
-  const idxItem = headers.findIndex(h => ["item", "product", "product_id", "產品", "工件"].includes(h));
-  const idxStation = headers.findIndex(h => ["station", "工作站", "站別"].includes(h));
-  const idxCT = headers.findIndex(h => ["duration_sec", "cycle_time", "作業秒數", "工時", "秒數", "ct"].includes(h));
+  const idxItem = headers.findIndex(h => ["item", "product", "product_id", "產品", "工件", "料號"].includes(h));
+  const idxStation = headers.findIndex(h => ["station", "工作站", "站別", "st"].includes(h));
+  const idxCT = headers.findIndex(h => ["duration_sec", "cycle_time", "作業秒數", "工時", "秒數", "ct", "時間"].includes(h));
   const idxStart = headers.findIndex(h => ["start_time", "開始時間", "start"].includes(h));
   const idxEnd = headers.findIndex(h => ["finish_time", "end_time", "結束時間", "end"].includes(h));
-  const idxRound = headers.findIndex(h => ["round_flow_id", "場次", "round"].includes(h));
+  const idxRound = headers.findIndex(h => ["round_flow_id", "場次", "round", "group_id"].includes(h));
 
   if (idxStation === -1 || idxCT === -1) {
-    throw new Error("找不到必要欄位！請確認第一列標題包含 station 與 duration_sec（或 cycle_time）。");
+    throw new Error("找不到必要欄位！請確認第一列標題包含工作站（如 station / 工作站）與秒數（如 duration_sec / cycle_time / 作業秒數）。");
   }
 
   const rows = [];
   for (let i = 1; i < lines.length; i++) {
     const cols = lines[i].split(",").map(c => cleanCell(c));
     const station = cols[idxStation];
-    const ct = Number(cols[idxCT]);
-    // 過濾掉摘要列、空白列或非標準站別 (ST01/ST02/ST03 等)
-    if (!station || !/^ST\d+/i.test(station) || isNaN(ct)) continue;
+    const rawNum = cols[idxCT] ? cols[idxCT].replace(/[^\d.-]/g, "") : "";
+    const ct = rawNum === "" ? NaN : Number(rawNum);
+    if (!station || isNaN(ct)) continue;
     rows.push({
-      item: idxItem !== -1 ? cols[idxItem] : `Item-${i}`,
+      item: idxItem !== -1 && cols[idxItem] ? cols[idxItem] : `Item-${i}`,
       round: idxRound !== -1 && cols[idxRound] ? cols[idxRound] : "未分場次",
-      station: station.toUpperCase(),
+      station,
       ct,
       startMs: idxStart !== -1 ? parseTimestampMs(cols[idxStart]) : null,
-      endMs: idxEnd !== -1 ? parseTimestampMs(cols[idxEnd]) : null,
-      rawStart: idxStart !== -1 ? cols[idxStart] : "",
-      rawEnd: idxEnd !== -1 ? cols[idxEnd] : ""
+      endMs: idxEnd !== -1 ? parseTimestampMs(cols[idxEnd]) : null
     });
   }
 
-  if (rows.length === 0) throw new Error("沒有解析到任何有效的工站數值資料列。");
+  if (rows.length === 0) throw new Error("沒有解析到任何有效的工站數值資料列，請檢查站別與數值欄位。");
   return rows;
 }
 
@@ -188,7 +198,6 @@ function populateRoundOptions(rows) {
     opt.textContent = `${r} (${cnt} 筆)`;
     select.appendChild(opt);
   });
-  // 若有 G12-T1 預設選中，否則選全部
   if (rounds.includes("G12-T1")) {
     select.value = "G12-T1";
   } else {
@@ -244,7 +253,6 @@ function renderAnalysis(rows, labelText) {
   document.getElementById("bottleneckSummary").textContent =
     `🚨 產線作業瓶頸站：${bottleneck.station}（平均作業 Cycle Time = ${bottleneck.avg.toFixed(2)} 秒）`;
 
-  // === 計算步驟 3 資料 ===
   const endStationStat = stats[stats.length - 1];
   const totalUnits = endStationStat.count;
 
@@ -257,13 +265,11 @@ function renderAnalysis(rows, labelText) {
   if (validStarts.length > 0 && validEnds.length > 0) {
     const minStart = Math.min(...validStarts);
     const maxEnd = Math.max(...validEnds);
-    totalDurationSec = (maxEnd - minStart) / 1000;
-    const firstRow = rows.find(r => r.startMs === minStart);
-    const lastRow = rows.find(r => r.endMs === maxEnd);
+    totalDurationSec = Math.max(0, (maxEnd - minStart) / 1000);
     timeRangeText = `${new Date(minStart).toLocaleTimeString("zh-TW", { hour12: false })} ➔ ${new Date(maxEnd).toLocaleTimeString("zh-TW", { hour12: false })}`;
   } else {
     totalDurationSec = totalWorkSec;
-    timeRangeText = "無時間戳記欄位，改以總作業時間合計";
+    timeRangeText = "CSV 無開始/結束時間欄位，改以總作業時間合計";
   }
 
   const activityCT = totalUnits > 0 ? (totalDurationSec / totalUnits) : 0;
