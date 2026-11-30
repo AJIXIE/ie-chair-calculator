@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>生產線 Cycle Time 與【計算步驟 3】互動分析器</title>
+  <style>
+    :root {
+      --bg: #f4f6f9;
+      --card: #ffffff;
+      --primary: #2563eb;
+      --danger: #dc2626;
+      --text: #1e293b;
+      --muted: #64748b;
+      --border: #e2e8f0;
+    }
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans TC", sans-serif; }
+    body { margin: 0; padding: 20px; background: var(--bg); color: var(--text); }
+    .container { max-width: 1020px; margin: 0 auto; }
+    h1 { font-size: 1.5rem; margin-bottom: 16px; }
+    .card { background: var(--card); border-radius: 10px; padding: 20px; margin-bottom: 20px; box-shadow: 0 1px 3px rgba(0,0,0,0.08); border: 1px solid var(--border); }
+    .card h2 { font-size: 1.15rem; margin-top: 0; border-bottom: 1px solid var(--border); padding-bottom: 10px; }
+    .controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+    input[type="file"], select { padding: 7px 10px; border: 1px solid var(--border); border-radius: 6px; background: #fff; }
+    button { background: var(--primary); color: #fff; border: none; padding: 9px 16px; border-radius: 6px; cursor: pointer; font-weight: 600; }
+    button.secondary { background: #475569; }
+    button:hover { opacity: 0.9; }
+    .source-tag { display: inline-block; margin-top: 10px; padding: 4px 10px; border-radius: 6px; background: #eff6ff; color: var(--primary); font-size: 0.88rem; font-weight: 600; }
+    .error { color: var(--danger); background: #fef2f2; border: 1px solid #fecaca; padding: 10px 12px; border-radius: 6px; margin-top: 10px; display: none; font-weight: 500; }
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px; margin-top: 12px; }
+    .kpi-box { background: #f8fafc; border: 1px solid var(--border); border-radius: 8px; padding: 16px; }
+    .kpi-title { font-size: 0.85rem; color: var(--muted); margin-bottom: 6px; }
+    .kpi-value { font-size: 1.6rem; font-weight: 700; color: var(--primary); }
+    .kpi-sub { font-size: 0.82rem; color: var(--muted); margin-top: 6px; line-height: 1.4; }
+    table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 0.92rem; }
+    th, td { padding: 10px 12px; border-bottom: 1px solid var(--border); text-align: left; }
+    th { background: #f8fafc; font-weight: 600; }
+    .badge-bottleneck { background: #fee2e2; color: var(--danger); padding: 2px 8px; border-radius: 999px; font-size: 0.8rem; font-weight: 600; }
+    .bar-wrap { background: #e2e8f0; border-radius: 4px; height: 14px; width: 100%; overflow: hidden; }
+    .bar-fill { height: 100%; background: var(--primary); }
+    .bar-fill.bottleneck { background: var(--danger); }
+  </style>
+</head>
+<body>
+<div class="container">
+  <h1>🏭 生產線 Cycle Time 與【計算步驟 3】互動分析器</h1>
+
+  <!-- 1. CSV 上傳區 -->
+  <div class="card">
+    <h2>1. 上傳 CSV 檔案（支援 duration_sec 與多場次資料）</h2>
+    <div class="controls">
+      <label for="csvFileInput"><strong>選擇 CSV 檔：</strong></label>
+      <input type="file" id="csvFileInput" accept=".csv,text/csv" />
+      <label for="roundSelect"><strong>篩選場次：</strong></label>
+      <select id="roundSelect" onchange="applyRoundFilter()">
+        <option value="__ALL__">全部有效紀錄</option>
+      </select>
+      <button class="secondary" onclick="loadSample()">還原預設 G12-T1 資料</button>
+    </div>
+    <div class="source-tag" id="dataSourceTag">目前資料來源：尚未載入</div>
+    <div id="errorBox" class="error"></div>
+  </div>
+
+  <!-- 2. 計算步驟 3 專屬呈現區 -->
+  <div class="card">
+    <h2>2. 【計算步驟 3】整體生產活動 Cycle Time 與產出分析</h2>
+    <div class="grid-3">
+      <div class="kpi-box">
+        <div class="kpi-title">📦 共產出組數（總成品數）</div>
+        <div class="kpi-value" id="step3Units">-</div>
+        <div class="kpi-sub" id="step3EndStation">終點站實際產出組數</div>
+      </div>
+      <div class="kpi-box">
+        <div class="kpi-title">⏳ 該次生產活動總耗時</div>
+        <div class="kpi-value" id="step3TotalTime">-</div>
+        <div class="kpi-sub" id="step3TimeRange">首件開工至末件完工</div>
+      </div>
+      <div class="kpi-box">
+        <div class="kpi-title">🎯 本次生產活動 Cycle Time</div>
+        <div class="kpi-value" id="step3ActivityCT" style="color: var(--danger);">-</div>
+        <div class="kpi-sub" id="step3Formula">該次活動總生產時間 ÷ 共產出組數</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3. 各工站作業時間與瓶頸分析 -->
+  <div class="card">
+    <h2>3. 各工作站作業 Cycle Time 與瓶頸站判定</h2>
+    <p id="bottleneckSummary" style="font-weight: 600; color: var(--danger);"></p>
+    <table>
+      <thead>
+        <tr>
+          <th>工作站 (Station)</th>
+          <th>加工筆數</th>
+          <th>平均作業 CT (秒)</th>
+          <th>總作業時間 (秒)</th>
+          <th>站間平衡閒置 (秒)</th>
+          <th>作業平衡率 (%)</th>
+          <th style="width: 180px;">工時視覺化</th>
+        </tr>
+      </thead>
+      <tbody id="stationTableBody"></tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+const SAMPLE_CSV = `id,group_id,round_flow_id,product_id,station,station_flow,part_no,wip_before_start,start_time,finish_time,duration_sec,wip_after_finish,status
+1,G12,G12-T1,TEST1-P01,ST03,ST03(終點),6767-003,1,2026-11-24T07:49:23.810+00:00,2026-11-24T07:49:39.300+00:00,15.5,1,COMPLETED
+2,G12,G12-T1,TEST1-P01,ST02,ST02->ST03,6767-002,1,2026-11-24T07:49:43.100+00:00,2026-11-24T07:49:58.600+00:00,15.5,1,COMPLETED
+3,G12,G12-T1,TEST1-P01,ST01,ST01(起點)->ST02,6767-001,9999,2026-11-24T07:50:05.200+00:00,2026-11-24T07:50:20.500+00:00,15.3,1,COMPLETED
+4,G12,G12-T1,TEST1-P02,ST03,ST03(終點),6767-003,1,2026-11-24T07:50:40.000+00:00,2026-11-24T07:50:56.100+00:00,16.1,2,COMPLETED
+5,G12,G12-T1,TEST1-P02,ST02,ST02->ST03,6767-002,1,2026-11-24T07:50:59.000+00:00,2026-11-24T07:51:14.700+00:00,15.7,2,COMPLETED
+6,G12,G12-T1,TEST1-P02,ST01,ST01(起點)->ST02,6767-001,9999,2026-11-24T07:51:20.000+00:00,2026-11-24T07:51:35.700+00:00,15.7,2,COMPLETED
+7,G12,G12-T1,TEST1-P03,ST03,ST03(終點),6767-003,1,2026-11-24T07:51:43.000+00:00,2026-11-24T07:51:58.700+00:00,15.7,3,COMPLETED
+8,G12,G12-T1,TEST1-P03,ST02,ST02->ST03,6767-002,1,2026-11-24T07:52:01.466+00:00,2026-11-24T07:52:17.635+00:00,16.2,3,COMPLETED
+9,G12,G12-T1,TEST1-P03,ST01,ST01(起點)->ST02,6767-001,9999,2026-11-24T07:52:34.480+00:00,2026-11-24T07:52:50.717+00:00,16.2,3,COMPLETED`;
+
+let allParsedRows = [];
+let currentFileLabel = "";
+
+function showError(msg) {
+  const box = document.getElementById("errorBox");
+  if (!msg) { box.style.display = "none"; return; }
+  box.textContent = "⚠️ 錯誤：" + msg;
+  box.style.display = "block";
+}
+
+function cleanCell(val) {
+  return (val || "").replace(/^\uFEFF/, "").replace(/^"|"$/g, "").trim();
+}
+
+function parseTimestampMs(str) {
+  const cleaned = cleanCell(str);
+  if (!cleaned) return null;
+  const ts = Date.parse(cleaned);
+  return isNaN(ts) ? null : ts;
+}
+
+function parseCSV(text) {
+  const normalized = text.replace(/^\uFEFF/, "").trim();
+  const lines = normalized.split(/\r?\n/).filter(l => l.trim() !== "");
+  if (lines.length < 2) throw new Error("CSV 內容不足，至少需要標題列與一筆資料。");
+
+  const headers = lines[0].split(",").map(h => cleanCell(h).toLowerCase());
+  const idxItem = headers.findIndex(h => ["item", "product", "product_id", "產品", "工件"].includes(h));
+  const idxStation = headers.findIndex(h => ["station", "工作站", "站別"].includes(h));
+  const idxCT = headers.findIndex(h => ["duration_sec", "cycle_time", "作業秒數", "工時", "秒數", "ct"].includes(h));
+  const idxStart = headers.findIndex(h => ["start_time", "開始時間", "start"].includes(h));
+  const idxEnd = headers.findIndex(h => ["finish_time", "end_time", "結束時間", "end"].includes(h));
+  const idxRound = headers.findIndex(h => ["round_flow_id", "場次", "round"].includes(h));
+
+  if (idxStation === -1 || idxCT === -1) {
+    throw new Error("找不到必要欄位！請確認第一列標題包含 station 與 duration_sec（或 cycle_time）。");
+  }
+
+  const rows = [];
+  for (let i = 1; i < lines.length; i++) {
+    const cols = lines[i].split(",").map(c => cleanCell(c));
+    const station = cols[idxStation];
+    const ct = Number(cols[idxCT]);
+    // 過濾掉摘要列、空白列或非標準站別 (ST01/ST02/ST03 等)
+    if (!station || !/^ST\d+/i.test(station) || isNaN(ct)) continue;
+    rows.push({
+      item: idxItem !== -1 ? cols[idxItem] : `Item-${i}`,
+      round: idxRound !== -1 && cols[idxRound] ? cols[idxRound] : "未分場次",
+      station: station.toUpperCase(),
+      ct,
+      startMs: idxStart !== -1 ? parseTimestampMs(cols[idxStart]) : null,
+      endMs: idxEnd !== -1 ? parseTimestampMs(cols[idxEnd]) : null,
+      rawStart: idxStart !== -1 ? cols[idxStart] : "",
+      rawEnd: idxEnd !== -1 ? cols[idxEnd] : ""
+    });
+  }
+
+  if (rows.length === 0) throw new Error("沒有解析到任何有效的工站數值資料列。");
+  return rows;
+}
+
+function populateRoundOptions(rows) {
+  const select = document.getElementById("roundSelect");
+  const rounds = [...new Set(rows.map(r => r.round))];
+  select.innerHTML = `<option value="__ALL__">全部有效紀錄 (${rows.length} 筆)</option>`;
+  rounds.forEach(r => {
+    const cnt = rows.filter(x => x.round === r).length;
+    const opt = document.createElement("option");
+    opt.value = r;
+    opt.textContent = `${r} (${cnt} 筆)`;
+    select.appendChild(opt);
+  });
+  // 若有 G12-T1 預設選中，否則選全部
+  if (rounds.includes("G12-T1")) {
+    select.value = "G12-T1";
+  } else {
+    select.value = "__ALL__";
+  }
+}
+
+function applyRoundFilter() {
+  const sel = document.getElementById("roundSelect").value;
+  const filtered = sel === "__ALL__" ? allParsedRows : allParsedRows.filter(r => r.round === sel);
+  renderAnalysis(filtered, `${currentFileLabel}｜場次：${sel === "__ALL__" ? "全部" : sel}`);
+}
+
+function renderAnalysis(rows, labelText) {
+  showError("");
+  document.getElementById("dataSourceTag").textContent = `目前資料來源：${labelText}（共 ${rows.length} 筆）`;
+
+  const stationNames = [...new Set(rows.map(r => r.station))].sort();
+  const stats = stationNames.map(st => {
+    const list = rows.filter(r => r.station === st);
+    const total = list.reduce((acc, cur) => acc + cur.ct, 0);
+    const avg = total / list.length;
+    return { station: st, count: list.length, total, avg };
+  });
+
+  const maxAvgCT = Math.max(...stats.map(s => s.avg));
+  const bottleneck = stats.find(s => s.avg === maxAvgCT);
+
+  const tbody = document.getElementById("stationTableBody");
+  tbody.innerHTML = "";
+  stats.forEach(s => {
+    const isBN = s.avg === maxAvgCT;
+    const idle = maxAvgCT - s.avg;
+    const util = maxAvgCT > 0 ? (s.avg / maxAvgCT) * 100 : 0;
+    const pctWidth = maxAvgCT > 0 ? (s.avg / maxAvgCT) * 100 : 0;
+    tbody.innerHTML += `
+      <tr>
+        <td><strong>${s.station}</strong> ${isBN ? '<span class="badge-bottleneck">🚨 瓶頸站</span>' : ''}</td>
+        <td>${s.count}</td>
+        <td><strong>${s.avg.toFixed(2)}</strong> 秒</td>
+        <td>${s.total.toFixed(1)} 秒</td>
+        <td>${idle.toFixed(2)} 秒</td>
+        <td>${util.toFixed(1)}%</td>
+        <td>
+          <div class="bar-wrap">
+            <div class="bar-fill ${isBN ? 'bottleneck' : ''}" style="width:${pctWidth}%"></div>
+          </div>
+        </td>
+      </tr>
+    `;
+  });
+
+  document.getElementById("bottleneckSummary").textContent =
+    `🚨 產線作業瓶頸站：${bottleneck.station}（平均作業 Cycle Time = ${bottleneck.avg.toFixed(2)} 秒）`;
+
+  // === 計算步驟 3 資料 ===
+  const endStationStat = stats[stats.length - 1];
+  const totalUnits = endStationStat.count;
+
+  const validStarts = rows.map(r => r.startMs).filter(v => v !== null);
+  const validEnds = rows.map(r => r.endMs).filter(v => v !== null);
+  const totalWorkSec = rows.reduce((a, b) => a + b.ct, 0);
+
+  let totalDurationSec = 0;
+  let timeRangeText = "";
+  if (validStarts.length > 0 && validEnds.length > 0) {
+    const minStart = Math.min(...validStarts);
+    const maxEnd = Math.max(...validEnds);
+    totalDurationSec = (maxEnd - minStart) / 1000;
+    const firstRow = rows.find(r => r.startMs === minStart);
+    const lastRow = rows.find(r => r.endMs === maxEnd);
+    timeRangeText = `${new Date(minStart).toLocaleTimeString("zh-TW", { hour12: false })} ➔ ${new Date(maxEnd).toLocaleTimeString("zh-TW", { hour12: false })}`;
+  } else {
+    totalDurationSec = totalWorkSec;
+    timeRangeText = "無時間戳記欄位，改以總作業時間合計";
+  }
+
+  const activityCT = totalUnits > 0 ? (totalDurationSec / totalUnits) : 0;
+
+  document.getElementById("step3Units").textContent = `${totalUnits} 組`;
+  document.getElementById("step3EndStation").textContent = `終點站 ${endStationStat.station} 實際產出組數`;
+  document.getElementById("step3TotalTime").textContent = `${totalDurationSec.toFixed(1)} 秒`;
+  document.getElementById("step3TimeRange").textContent = timeRangeText;
+  document.getElementById("step3ActivityCT").textContent = `${activityCT.toFixed(1)} 秒 / 組`;
+  document.getElementById("step3Formula").textContent = `${totalDurationSec.toFixed(1)} 秒 ÷ ${totalUnits} 組 = 平均每 ${activityCT.toFixed(1)} 秒產出 1 組`;
+}
+
+document.getElementById("csvFileInput").addEventListener("change", function(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = function(evt) {
+    try {
+      allParsedRows = parseCSV(evt.target.result);
+      currentFileLabel = `上傳檔案：${file.name}`;
+      populateRoundOptions(allParsedRows);
+      applyRoundFilter();
+    } catch (err) {
+      showError(err.message);
+    }
+  };
+  reader.readAsText(file, "UTF-8");
+});
+
+function loadSample() {
+  try {
+    document.getElementById("csvFileInput").value = "";
+    allParsedRows = parseCSV(SAMPLE_CSV);
+    currentFileLabel = "內建預設資料";
+    populateRoundOptions(allParsedRows);
+    applyRoundFilter();
+  } catch (err) {
+    showError(err.message);
+  }
+}
+
+loadSample();
+</script>
+</body>
+</html>
