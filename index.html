@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>生產線 Cycle Time 與【計算步驟 3】互動分析器</title>
+  <title>生產線 Cycle Time 與【計算步驟 3】互動分析器（支援 JSON / CSV）</title>
   <style>
     :root {
       --bg: #f4f6f9;
@@ -45,11 +45,12 @@
 <div class="container">
   <h1>🏭 生產線 Cycle Time 與【計算步驟 3】互動分析器</h1>
 
+  <!-- 1. 檔案上傳區 -->
   <div class="card">
-    <h2>1. 上傳 CSV 檔案（相容多種欄位名稱、站別與格式）</h2>
+    <h2>1. 上傳 JSON（或 CSV）檔案</h2>
     <div class="controls">
-      <label for="csvFileInput"><strong>選擇 CSV 檔：</strong></label>
-      <input type="file" id="csvFileInput" accept=".csv,text/csv" />
+      <label for="dataFileInput"><strong>選擇檔案（.json / .csv）：</strong></label>
+      <input type="file" id="dataFileInput" accept=".json,.csv,application/json,text/csv" />
       <label for="roundSelect"><strong>篩選場次：</strong></label>
       <select id="roundSelect" onchange="applyRoundFilter()">
         <option value="__ALL__">全部有效紀錄</option>
@@ -58,11 +59,12 @@
     </div>
     <div class="source-tag" id="dataSourceTag">目前資料來源：尚未載入</div>
     <p style="font-size: 0.85rem; color: var(--muted); margin-bottom: 0;">
-      支援站別欄（<code>station</code>、<code>工作站</code>、<code>站別</code>）與秒數欄（<code>duration_sec</code>、<code>cycle_time</code>、<code>作業秒數</code>、<code>工時</code>、<code>秒數</code>、<code>ct</code>），可自動略過摘要列與空白列。
+      JSON 支援陣列 <code>[...]</code> 或包含 <code>data</code> / <code>records</code> / <code>rows</code> 陣列的物件；欄位支援站別（<code>station</code>、<code>工作站</code>、<code>站別</code>）與秒數（<code>duration_sec</code>、<code>cycle_time</code>、<code>作業秒數</code>、<code>工時</code>、<code>秒數</code>、<code>ct</code>）。
     </p>
     <div id="errorBox" class="error"></div>
   </div>
 
+  <!-- 2. 計算步驟 3 專屬呈現區 -->
   <div class="card">
     <h2>2. 【計算步驟 3】整體生產活動 Cycle Time 與產出分析</h2>
     <div class="grid-3">
@@ -84,6 +86,7 @@
     </div>
   </div>
 
+  <!-- 3. 各工站作業時間與瓶頸分析 -->
   <div class="card">
     <h2>3. 各工作站作業 Cycle Time 與瓶頸站判定</h2>
     <p id="bottleneckSummary" style="font-weight: 600; color: var(--danger);"></p>
@@ -105,16 +108,17 @@
 </div>
 
 <script>
-const SAMPLE_CSV = `id,group_id,round_flow_id,product_id,station,station_flow,part_no,wip_before_start,start_time,finish_time,duration_sec,wip_after_finish,status
-1,G12,G12-T1,TEST1-P01,ST03,ST03(終點),6767-003,1,2026-11-24T07:49:23.810+00:00,2026-11-24T07:49:39.300+00:00,15.5,1,COMPLETED
-2,G12,G12-T1,TEST1-P01,ST02,ST02->ST03,6767-002,1,2026-11-24T07:49:43.100+00:00,2026-11-24T07:49:58.600+00:00,15.5,1,COMPLETED
-3,G12,G12-T1,TEST1-P01,ST01,ST01(起點)->ST02,6767-001,9999,2026-11-24T07:50:05.200+00:00,2026-11-24T07:50:20.500+00:00,15.3,1,COMPLETED
-4,G12,G12-T1,TEST1-P02,ST03,ST03(終點),6767-003,1,2026-11-24T07:50:40.000+00:00,2026-11-24T07:50:56.100+00:00,16.1,2,COMPLETED
-5,G12,G12-T1,TEST1-P02,ST02,ST02->ST03,6767-002,1,2026-11-24T07:50:59.000+00:00,2026-11-24T07:51:14.700+00:00,15.7,2,COMPLETED
-6,G12,G12-T1,TEST1-P02,ST01,ST01(起點)->ST02,6767-001,9999,2026-11-24T07:51:20.000+00:00,2026-11-24T07:51:35.700+00:00,15.7,2,COMPLETED
-7,G12,G12-T1,TEST1-P03,ST03,ST03(終點),6767-003,1,2026-11-24T07:51:43.000+00:00,2026-11-24T07:51:58.700+00:00,15.7,3,COMPLETED
-8,G12,G12-T1,TEST1-P03,ST02,ST02->ST03,6767-002,1,2026-11-24T07:52:01.466+00:00,2026-11-24T07:52:17.635+00:00,16.2,3,COMPLETED
-9,G12,G12-T1,TEST1-P03,ST01,ST01(起點)->ST02,6767-001,9999,2026-11-24T07:52:34.480+00:00,2026-11-24T07:52:50.717+00:00,16.2,3,COMPLETED`;
+const SAMPLE_JSON = JSON.stringify([
+  { group_id: "G12", round_flow_id: "G12-T1", product_id: "TEST1-P01", station: "ST03", start_time: "2026-11-24T07:49:23.810+00:00", finish_time: "2026-11-24T07:49:39.300+00:00", duration_sec: 15.5 },
+  { group_id: "G12", round_flow_id: "G12-T1", product_id: "TEST1-P01", station: "ST02", start_time: "2026-11-24T07:49:43.100+00:00", finish_time: "2026-11-24T07:49:58.600+00:00", duration_sec: 15.5 },
+  { group_id: "G12", round_flow_id: "G12-T1", product_id: "TEST1-P01", station: "ST01", start_time: "2026-11-24T07:50:05.200+00:00", finish_time: "2026-11-24T07:50:20.500+00:00", duration_sec: 15.3 },
+  { group_id: "G12", round_flow_id: "G12-T1", product_id: "TEST1-P02", station: "ST03", start_time: "2026-11-24T07:50:40.000+00:00", finish_time: "2026-11-24T07:50:56.100+00:00", duration_sec: 16.1 },
+  { group_id: "G12", round_flow_id: "G12-T1", product_id: "TEST1-P02", station: "ST02", start_time: "2026-11-24T07:50:59.000+00:00", finish_time: "2026-11-24T07:51:14.700+00:00", duration_sec: 15.7 },
+  { group_id: "G12", round_flow_id: "G12-T1", product_id: "TEST1-P02", station: "ST01", start_time: "2026-11-24T07:51:20.000+00:00", finish_time: "2026-11-24T07:51:35.700+00:00", duration_sec: 15.7 },
+  { group_id: "G12", round_flow_id: "G12-T1", product_id: "TEST1-P03", station: "ST03", start_time: "2026-11-24T07:51:43.000+00:00", finish_time: "2026-11-24T07:51:58.700+00:00", duration_sec: 15.7 },
+  { group_id: "G12", round_flow_id: "G12-T1", product_id: "TEST1-P03", station: "ST02", start_time: "2026-11-24T07:52:01.466+00:00", finish_time: "2026-11-24T07:52:17.635+00:00", duration_sec: 16.2 },
+  { group_id: "G12", round_flow_id: "G12-T1", product_id: "TEST1-P03", station: "ST01", start_time: "2026-11-24T07:52:34.480+00:00", finish_time: "2026-11-24T07:52:50.717+00:00", duration_sec: 16.2 }
+]);
 
 let allParsedRows = [];
 let currentFileLabel = "";
@@ -127,11 +131,16 @@ function showError(msg) {
 }
 
 function cleanCell(val) {
-  return (val || "").replace(/^\uFEFF/, "").replace(/^"|"$/g, "").trim();
+  if (val === null || val === undefined) return "";
+  return String(val).replace(/^\uFEFF/, "").replace(/^"|"$/g, "").trim();
 }
 
-function parseTimestampMs(str) {
-  const cleaned = cleanCell(str);
+function parseTimestampMs(val) {
+  if (val === null || val === undefined || val === "") return null;
+  if (typeof val === "number" && !isNaN(val)) {
+    return val > 1e12 ? val : val * 1000;
+  }
+  const cleaned = cleanCell(val);
   if (!cleaned) return null;
   const isoTs = Date.parse(cleaned);
   if (!isNaN(isoTs)) return isoTs;
@@ -149,6 +158,80 @@ function parseTimestampMs(str) {
   return null;
 }
 
+function pickField(obj, candidates) {
+  const map = {};
+  Object.keys(obj || {}).forEach(k => {
+    map[String(k).trim().toLowerCase()] = obj[k];
+  });
+  for (const name of candidates) {
+    const key = name.toLowerCase();
+    if (key in map && map[key] !== undefined && map[key] !== null && String(map[key]).trim() !== "") {
+      return map[key];
+    }
+  }
+  return undefined;
+}
+
+function parseJSON(text) {
+  const cleaned = text.replace(/^\uFEFF/, "").trim();
+  if (!cleaned) throw new Error("JSON 內容為空。");
+
+  let parsed;
+  try {
+    parsed = JSON.parse(cleaned);
+  } catch (e) {
+    throw new Error("JSON 格式無效，請確認是否為合法的 JSON 語法（雙引號、逗號與括號需正確）。");
+  }
+
+  let list = [];
+  if (Array.isArray(parsed)) {
+    list = parsed;
+  } else if (parsed && typeof parsed === "object") {
+    const foundArr = ["data", "records", "rows", "items", "list"].find(k => Array.isArray(parsed[k]));
+    if (foundArr) {
+      list = parsed[foundArr];
+    } else {
+      const firstArrVal = Object.values(parsed).find(v => Array.isArray(v));
+      if (firstArrVal) list = firstArrVal;
+      else list = [parsed];
+    }
+  }
+
+  if (!Array.isArray(list) || list.length === 0) {
+    throw new Error("JSON 內找不到可解析的資料陣列。");
+  }
+
+  const rows = [];
+  list.forEach((itemObj, idx) => {
+    if (!itemObj || typeof itemObj !== "object") return;
+    const rawStation = pickField(itemObj, ["station", "工作站", "站別", "st"]);
+    const rawCT = pickField(itemObj, ["duration_sec", "cycle_time", "作業秒數", "工時", "秒數", "ct", "時間"]);
+    const station = cleanCell(rawStation);
+    const numStr = rawCT !== undefined ? String(rawCT).replace(/[^\d.-]/g, "") : "";
+    const ct = numStr === "" ? NaN : Number(numStr);
+    if (!station || isNaN(ct)) return;
+
+    const rawItem = pickField(itemObj, ["item", "product", "product_id", "產品", "工件", "料號"]);
+    const rawRound = pickField(itemObj, ["round_flow_id", "場次", "round", "group_id"]);
+    const rawStart = pickField(itemObj, ["start_time", "開始時間", "start"]);
+    const rawEnd = pickField(itemObj, ["finish_time", "end_time", "結束時間", "end"]);
+
+    rows.push({
+      item: cleanCell(rawItem) || `Item-${idx + 1}`,
+      round: cleanCell(rawRound) || "未分場次",
+      station,
+      ct,
+      startMs: parseTimestampMs(rawStart),
+      endMs: parseTimestampMs(rawEnd)
+    });
+  });
+
+  if (rows.length === 0) {
+    throw new Error("JSON 中沒有找到有效的工站與秒數資料（需包含 station 與 duration_sec / cycle_time 等欄位）。");
+  }
+  return rows;
+}
+
 function parseCSV(text) {
   const normalized = text.replace(/^\uFEFF/, "").trim();
   const lines = normalized.split(/\r?\n/).filter(l => l.trim() !== "");
@@ -163,7 +246,7 @@ function parseCSV(text) {
   const idxRound = headers.findIndex(h => ["round_flow_id", "場次", "round", "group_id"].includes(h));
 
   if (idxStation === -1 || idxCT === -1) {
-    throw new Error("找不到必要欄位！請確認第一列標題包含工作站（如 station / 工作站）與秒數（如 duration_sec / cycle_time / 作業秒數）。");
+    throw new Error("找不到必要欄位！請確認第一列標題包含工作站與秒數欄位。");
   }
 
   const rows = [];
@@ -183,8 +266,17 @@ function parseCSV(text) {
     });
   }
 
-  if (rows.length === 0) throw new Error("沒有解析到任何有效的工站數值資料列，請檢查站別與數值欄位。");
+  if (rows.length === 0) throw new Error("沒有解析到任何有效的工站數值資料列。");
   return rows;
+}
+
+function parseDataByContentOrName(text, fileName = "") {
+  const lower = fileName.toLowerCase();
+  const trimmed = text.replace(/^\uFEFF/, "").trim();
+  if (lower.endsWith(".json") || trimmed.startsWith("{") || trimmed.startsWith("[")) {
+    return parseJSON(text);
+  }
+  return parseCSV(text);
 }
 
 function populateRoundOptions(rows) {
@@ -269,7 +361,7 @@ function renderAnalysis(rows, labelText) {
     timeRangeText = `${new Date(minStart).toLocaleTimeString("zh-TW", { hour12: false })} ➔ ${new Date(maxEnd).toLocaleTimeString("zh-TW", { hour12: false })}`;
   } else {
     totalDurationSec = totalWorkSec;
-    timeRangeText = "CSV 無開始/結束時間欄位，改以總作業時間合計";
+    timeRangeText = "無開始/結束時間欄位，改以總作業時間合計";
   }
 
   const activityCT = totalUnits > 0 ? (totalDurationSec / totalUnits) : 0;
@@ -282,13 +374,13 @@ function renderAnalysis(rows, labelText) {
   document.getElementById("step3Formula").textContent = `${totalDurationSec.toFixed(1)} 秒 ÷ ${totalUnits} 組 = 平均每 ${activityCT.toFixed(1)} 秒產出 1 組`;
 }
 
-document.getElementById("csvFileInput").addEventListener("change", function(e) {
+document.getElementById("dataFileInput").addEventListener("change", function(e) {
   const file = e.target.files[0];
   if (!file) return;
   const reader = new FileReader();
   reader.onload = function(evt) {
     try {
-      allParsedRows = parseCSV(evt.target.result);
+      allParsedRows = parseDataByContentOrName(evt.target.result, file.name);
       currentFileLabel = `上傳檔案：${file.name}`;
       populateRoundOptions(allParsedRows);
       applyRoundFilter();
@@ -301,9 +393,9 @@ document.getElementById("csvFileInput").addEventListener("change", function(e) {
 
 function loadSample() {
   try {
-    document.getElementById("csvFileInput").value = "";
-    allParsedRows = parseCSV(SAMPLE_CSV);
-    currentFileLabel = "內建預設資料";
+    document.getElementById("dataFileInput").value = "";
+    allParsedRows = parseJSON(SAMPLE_JSON);
+    currentFileLabel = "內建預設 JSON 資料";
     populateRoundOptions(allParsedRows);
     applyRoundFilter();
   } catch (err) {
