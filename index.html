@@ -132,8 +132,7 @@
       if (typeof val === "number") return isNaN(val) ? NaN : val;
       if (val === null || val === undefined) return NaN;
       const str = String(val).trim();
-      // 排除純日期或時間戳記字串
-      if (/^\d{4}[-/]\d{1,2}[-/]\d{1,2}/.test(str) || str.includes("T") && str.includes(":")) return NaN;
+      if (/^\d{4}[-/]\d{1,2}[-/]\d{1,2}/.test(str) || (str.includes("T") && str.includes(":"))) return NaN;
       const cleaned = str.replace(/[^\d.-]/g, "");
       if (!cleaned || cleaned === "-" || cleaned === ".") return NaN;
       const num = Number(cleaned);
@@ -162,12 +161,11 @@
         let h = parts[0], m = parts[1], s = parts[2] || 0;
         if (isPM && h < 12) h += 12;
         if (isAM && h === 12) h = 0;
-        return ((h * 3600) + (m * 60) + s) * 1000;
+        return Date.UTC(2026, 0, 1, h, m, s);
       }
       return null;
     }
 
-    // 深度收集 JSON 中所有扁平化的物件陣列
     function collectObjectArrays(node, path = "", results = []) {
       if (Array.isArray(node)) {
         const objs = node.filter(x => x && typeof x === "object" && !Array.isArray(x));
@@ -189,7 +187,6 @@
       return results;
     }
 
-    // 自動推斷物件陣列的「站別」、「秒數」、「場次」、「工件」、「起訖時間」欄位
     function inferSchema(items) {
       const keySet = new Set();
       items.slice(0, 100).forEach(obj => Object.keys(obj).forEach(k => keySet.add(k)));
@@ -199,8 +196,8 @@
       const durationHints = ["duration", "cycle", "ct", "sec", "second", "秒", "工時", "耗時", "時間", "elapsed", "作業"];
       const roundHints = ["round", "flow", "group", "batch", "session", "場次", "組別", "梯次", "班別"];
       const itemHints = ["product", "item", "part", "unit", "piece", "工件", "產品", "料號", "編號", "序號"];
-      const startHints = ["start", "begin", "open", "arrival", "開始", "起", "進站"];
-      const endHints = ["finish", "end", "close", "complete", "exit", "結束", "完工", "迄", "出站"];
+      const startHints = ["start", "begin", "open", "arrival", "開始", "起", "進站", "timestamp", "time"];
+      const endHints = ["finish", "end", "close", "complete", "exit", "結束", "完工", "迄", "出站", "timestamp", "time"];
 
       function scoreKey(key, hints, mode) {
         const lk = String(key).toLowerCase();
@@ -216,7 +213,6 @@
         if (mode === "station") {
           const strVals = sampleVals.map(v => cleanCell(v)).filter(Boolean);
           const uniqueVals = new Set(strVals);
-          // 站別通常是重複出現的短標籤（如 ST01, ST02, ST03 或站名）
           if (strVals.length > 0 && uniqueVals.size > 0 && uniqueVals.size <= Math.max(20, strVals.length * 0.6)) {
             score += 20;
           }
@@ -231,7 +227,6 @@
           } else {
             score -= 80;
           }
-          // 避免把純 ID 或年份當作秒數
           if (/id$|_no$|uuid|code|year|date|time|start|finish|end/i.test(lk) && !lk.includes("duration") && !lk.includes("ct") && !lk.includes("秒") && !lk.includes("工時")) {
             score -= 35;
           }
@@ -240,29 +235,12 @@
         return score;
       }
 
-      const bestStation = keys
-        .map(k => ({ key: k, score: scoreKey(k, stationHints, "station") }))
-        .sort((a, b) => b.score - a.score)[0];
-
-      const bestDuration = keys
-        .map(k => ({ key: k, score: scoreKey(k, durationHints, "duration") }))
-        .sort((a, b) => b.score - a.score)[0];
-
-      const bestRound = keys
-        .map(k => ({ key: k, score: scoreKey(k, roundHints, "meta") }))
-        .sort((a, b) => b.score - a.score)[0];
-
-      const bestItem = keys
-        .map(k => ({ key: k, score: scoreKey(k, itemHints, "meta") }))
-        .sort((a, b) => b.score - a.score)[0];
-
-      const bestStart = keys
-        .map(k => ({ key: k, score: scoreKey(k, startHints, "meta") }))
-        .sort((a, b) => b.score - a.score)[0];
-
-      const bestEnd = keys
-        .map(k => ({ key: k, score: scoreKey(k, endHints, "meta") }))
-        .sort((a, b) => b.score - a.score)[0];
+      const bestStation = keys.map(k => ({ key: k, score: scoreKey(k, stationHints, "station") })).sort((a, b) => b.score - a.score)[0];
+      const bestDuration = keys.map(k => ({ key: k, score: scoreKey(k, durationHints, "duration") })).sort((a, b) => b.score - a.score)[0];
+      const bestRound = keys.map(k => ({ key: k, score: scoreKey(k, roundHints, "meta") })).sort((a, b) => b.score - a.score)[0];
+      const bestItem = keys.map(k => ({ key: k, score: scoreKey(k, itemHints, "meta") })).sort((a, b) => b.score - a.score)[0];
+      const bestStart = keys.map(k => ({ key: k, score: scoreKey(k, startHints, "meta") })).sort((a, b) => b.score - a.score)[0];
+      const bestEnd = keys.map(k => ({ key: k, score: scoreKey(k, endHints, "meta") })).sort((a, b) => b.score - a.score)[0];
 
       return {
         stationKey: bestStation && bestStation.score > 0 ? bestStation.key : null,
@@ -274,7 +252,6 @@
       };
     }
 
-    // 將推斷出的欄位轉換為標準分析列（若無秒數欄位則自動用起訖時間差計算）
     function convertItemsToRows(items, sourceTag = "") {
       const schema = inferSchema(items);
       if (!schema.stationKey) return { rows: [], schema };
@@ -481,20 +458,33 @@
       const endStationStat = stats[stats.length - 1];
       const totalUnits = endStationStat.count;
 
-      const validStarts = rows.map(r => r.startMs).filter(v => v !== null);
-      const validEnds = rows.map(r => r.endMs).filter(v => v !== null);
+      const allTimePoints = [
+        ...rows.map(r => r.startMs).filter(v => v !== null),
+        ...rows.map(r => r.endMs).filter(v => v !== null)
+      ];
       const totalWorkSec = rows.reduce((a, b) => a + b.ct, 0);
 
       let totalDurationSec = 0;
       let timeRangeText = "";
-      if (validStarts.length > 0 && validEnds.length > 0) {
-        const minStart = Math.min(...validStarts);
-        const maxEnd = Math.max(...validEnds);
-        totalDurationSec = Math.max(0, (maxEnd - minStart) / 1000);
-        timeRangeText = `${new Date(minStart).toLocaleTimeString("zh-TW", { hour12: false })} ➔ ${new Date(maxEnd).toLocaleTimeString("zh-TW", { hour12: false })}`;
+      let diffSec = 0;
+
+      if (allTimePoints.length >= 2) {
+        const minTs = Math.min(...allTimePoints);
+        const maxTs = Math.max(...allTimePoints);
+        diffSec = Math.max(0, (maxTs - minTs) / 1000);
+        const startFmt = new Date(minTs).toISOString().substr(11, 8);
+        const endFmt = new Date(maxTs).toISOString().substr(11, 8);
+        timeRangeText = `${startFmt} ➔ ${endFmt}`;
+      }
+
+      // 若時間戳記差值為 0（例如資料裡的時間欄位都是 08:00:00 或無起訖時間），改以各站總作業時間合計作為總耗時
+      if (diffSec > 0) {
+        totalDurationSec = diffSec;
       } else {
         totalDurationSec = totalWorkSec;
-        timeRangeText = "無開始/結束時間欄位，改以總作業時間合計";
+        timeRangeText = allTimePoints.length > 0
+          ? "起訖時間差為 0 秒，改以各站作業秒數合計"
+          : "無開始/結束時間欄位，改以總作業時間合計";
       }
 
       const activityCT = totalUnits > 0 ? (totalDurationSec / totalUnits) : 0;
@@ -529,16 +519,4 @@
         document.getElementById("dataFileInput").value = "";
         const parsed = parseJSON(SAMPLE_JSON, "預設範例");
         allParsedRows = parsed.rows;
-        lastDetectedSummary = parsed.note;
-        currentFileLabel = "內建預設 JSON 資料";
-        populateRoundOptions(allParsedRows);
-        applyRoundFilter();
-      } catch (err) {
-        showError(err.message);
-      }
-    }
-
-    loadSample();
-  </script>
-</body>
-</html>
+        lastDetectedSummary =
