@@ -3,9 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>生產線 Cycle Time 與【計算步驟 3】互動分析器（Supabase 直連 + 檔案上傳）</title>
+  <title>生產線 Cycle Time 與【計算步驟 3】互動分析器（Supabase 自動載入版）</title>
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
-  <!-- 載入 Supabase 唯讀匯出工具 data.js -->
   <script src="./data.js"></script>
   <style>
     :root { --bg: #f4f6f9; --card: #ffffff; --primary: #2563eb; --success: #059669; --danger: #dc2626; --text: #1e293b; --muted: #64748b; --border: #e2e8f0; }
@@ -44,13 +43,12 @@
   <div class="container">
     <h1>🏭 生產線 Cycle Time 與【計算步驟 3】互動分析器</h1>
 
-    <!-- 1. 資料來源區：Supabase 直連 + 本機檔案上傳 -->
+    <!-- 1. 資料來源區 -->
     <div class="card">
-      <h2>1. 連線 Supabase 雲端資料庫 或 上傳本機檔案（Excel / JSON / CSV）</h2>
+      <h2>1. Supabase 雲端資料自動載入 / 本機檔案上傳（Excel / JSON / CSV）</h2>
 
-      <!-- Supabase 直連控制列 -->
       <div class="controls">
-        <button class="supabase-btn" id="btnLoadSupabase" onclick="loadFromSupabase()">☁️ 從 Supabase 載入資料</button>
+        <button class="supabase-btn" id="btnLoadSupabase" onclick="loadFromSupabase()">☁️ 重新同步 Supabase</button>
         <label for="sbGroupSelect"><strong>組別：</strong></label>
         <select id="sbGroupSelect" onchange="applySupabaseSelection()" disabled>
           <option value="ALL">全部組別 (ALL)</option>
@@ -64,19 +62,18 @@
 
       <div class="divider"></div>
 
-      <!-- 本機多檔上傳與場次篩選列 -->
       <div class="controls">
-        <label for="dataFileInput"><strong>或上傳檔案（.xlsx / .xls / .json / .csv）：</strong></label>
+        <label for="dataFileInput"><strong>或上傳本機檔案（.xlsx / .xls / .json / .csv）：</strong></label>
         <input type="file" id="dataFileInput" accept=".xlsx,.xls,.json,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,application/json,text/csv" multiple />
         <label for="roundSelect"><strong>檔案場次篩選：</strong></label>
         <select id="roundSelect" onchange="applyRoundFilter()">
           <option value="__ALL__">全部有效紀錄</option>
         </select>
-        <button class="secondary" onclick="loadSample()">還原預設 G12-T1 資料</button>
       </div>
 
-      <div class="source-tag" id="dataSourceTag">目前資料來源：尚未載入</div>
+      <div class="source-tag" id="dataSourceTag">目前資料來源：正在連線 Supabase 雲端資料庫...</div>
       <div class="mapping-box" id="autoMappingInfo">自動欄位辨識狀態：等待載入資料</div>
+      <div class="mapping-box" id="wipSummaryBox">WIP 變化摘要：尚未載入 WIP 紀錄</div>
       <div id="errorBox" class="error"></div>
     </div>
 
@@ -124,18 +121,6 @@
   </div>
 
   <script>
-    const SAMPLE_JSON = JSON.stringify([
-      { group_id: "G12", round_flow_id: "G12-T1", product_id: "TEST1-P01", station: "ST03", start_time: "2026-11-24T07:49:23.810+00:00", finish_time: "2026-11-24T07:49:39.300+00:00", duration_sec: 15.5 },
-      { group_id: "G12", round_flow_id: "G12-T1", product_id: "TEST1-P01", station: "ST02", start_time: "2026-11-24T07:49:43.100+00:00", finish_time: "2026-11-24T07:49:58.600+00:00", duration_sec: 15.5 },
-      { group_id: "G12", round_flow_id: "G12-T1", product_id: "TEST1-P01", station: "ST01", start_time: "2026-11-24T07:50:05.200+00:00", finish_time: "2026-11-24T07:50:20.500+00:00", duration_sec: 15.3 },
-      { group_id: "G12", round_flow_id: "G12-T1", product_id: "TEST1-P02", station: "ST03", start_time: "2026-11-24T07:50:40.000+00:00", finish_time: "2026-11-24T07:50:56.100+00:00", duration_sec: 16.1 },
-      { group_id: "G12", round_flow_id: "G12-T1", product_id: "TEST1-P02", station: "ST02", start_time: "2026-11-24T07:50:59.000+00:00", finish_time: "2026-11-24T07:51:14.700+00:00", duration_sec: 15.7 },
-      { group_id: "G12", round_flow_id: "G12-T1", product_id: "TEST1-P02", station: "ST01", start_time: "2026-11-24T07:51:20.000+00:00", finish_time: "2026-11-24T07:51:35.700+00:00", duration_sec: 15.7 },
-      { group_id: "G12", round_flow_id: "G12-T1", product_id: "TEST1-P03", station: "ST03", start_time: "2026-11-24T07:51:43.000+00:00", finish_time: "2026-11-24T07:51:58.700+00:00", duration_sec: 15.7 },
-      { group_id: "G12", round_flow_id: "G12-T1", product_id: "TEST1-P03", station: "ST02", start_time: "2026-11-24T07:52:01.466+00:00", finish_time: "2026-11-24T07:52:17.635+00:00", duration_sec: 16.2 },
-      { group_id: "G12", round_flow_id: "G12-T1", product_id: "TEST1-P03", station: "ST01", start_time: "2026-11-24T07:52:34.480+00:00", finish_time: "2026-11-24T07:52:50.717+00:00", duration_sec: 16.2 }
-    ]);
-
     let supabaseSnapshot = null;
     let allParsedRows = [];
     let currentFileLabel = "";
@@ -191,9 +176,38 @@
       return null;
     }
 
-    // 將 data.js 抓到的 ta1_events 轉成分析列
+    function updateWipSummaryFromExported(exported) {
+      const wipTimeline = Array.isArray(exported.ta5_wip_timeline) ? exported.ta5_wip_timeline : [];
+      const stationWip = Array.isArray(exported.ta2_station_wip) ? exported.ta2_station_wip : [];
+      const events = Array.isArray(exported.ta1_events) ? exported.ta1_events : [];
+
+      if (wipTimeline.length > 0) {
+        const totalDelta = wipTimeline.reduce((acc, r) => acc + (parseNumericValue(r.delta_wip) || 0), 0);
+        const lastAfter = wipTimeline[wipTimeline.length - 1]?.wip_after;
+        document.getElementById("wipSummaryBox").textContent =
+          `WIP 變化摘要（ta5_wip_timeline 共 ${wipTimeline.length} 筆事件）：累計變動 delta_wip = ${totalDelta >= 0 ? "+" : ""}${totalDelta}，最新 wip_after = ${lastAfter ?? "-"}`;
+      } else if (stationWip.length > 0) {
+        const summary = stationWip
+          .map(w => `${cleanCell(w.station_id || w.station || "項目")}: ${w.input_wip ?? "-"}`)
+          .join("、");
+        document.getElementById("wipSummaryBox").textContent =
+          `WIP 變化摘要（ta2_station_wip 共 ${stationWip.length} 筆）：${summary}`;
+      } else {
+        const beforeList = events.map(e => parseNumericValue(e.wip_before_start)).filter(n => !isNaN(n));
+        const afterList = events.map(e => parseNumericValue(e.wip_after_finish)).filter(n => !isNaN(n));
+        if (beforeList.length > 0 || afterList.length > 0) {
+          document.getElementById("wipSummaryBox").textContent =
+            `WIP 變化摘要（ta1_events 開工/完工 WIP）：開工前最高 ${beforeList.length ? Math.max(...beforeList) : "-"}，完工後最高 ${afterList.length ? Math.max(...afterList) : "-"}`;
+        } else {
+          document.getElementById("wipSummaryBox").textContent = "WIP 變化摘要：此篩選範圍無 WIP 數值紀錄";
+        }
+      }
+    }
+
     function extractRowsFromSupabase(snapshot, group = "ALL", round = "ALL") {
       const exported = window.ModelABData.exportJSON(snapshot, group, round);
+      updateWipSummaryFromExported(exported);
+
       const events = Array.isArray(exported.ta1_events) ? exported.ta1_events : [];
       const rows = [];
 
@@ -227,15 +241,15 @@
       return rows;
     }
 
-    async function loadFromSupabase() {
+    async function loadFromSupabase(preferredGroup = null, preferredRound = null) {
       if (!window.ModelABData || typeof window.ModelABData.load !== "function") {
-        showError("找不到 data.js 或 ModelABData 尚未載入，請確認 data.js 檔案位置與內容。");
+        showError("找不到 data.js 或 ModelABData 尚未載入，請確認 data.js 與 index.html 在同一個資料夾。");
         return;
       }
 
       const btn = document.getElementById("btnLoadSupabase");
       btn.disabled = true;
-      btn.textContent = "⏳ 連線讀取中...";
+      btn.textContent = "⏳ 同步 Supabase 中...";
       showError("");
 
       try {
@@ -251,6 +265,18 @@
         rSel.innerHTML = `<option value="ALL">全部場次 (ALL)</option>` +
           rounds.map(r => `<option value="${r}">${r}</option>`).join("");
 
+        if (preferredGroup && groups.includes(preferredGroup)) {
+          gSel.value = preferredGroup;
+        } else if (groups.includes("G01")) {
+          gSel.value = "G01";
+        }
+
+        if (preferredRound && rounds.includes(preferredRound)) {
+          rSel.value = preferredRound;
+        } else if (rounds.includes("TEST3")) {
+          rSel.value = "TEST3";
+        }
+
         gSel.disabled = false;
         rSel.disabled = false;
         document.getElementById("btnExportSbJson").disabled = false;
@@ -260,7 +286,7 @@
         showError("Supabase 連線失敗：" + err.message);
       } finally {
         btn.disabled = false;
-        btn.textContent = "☁️ 從 Supabase 載入資料";
+        btn.textContent = "☁️ 重新同步 Supabase";
       }
     }
 
@@ -291,23 +317,17 @@
       window.ModelABData.download(jsonObj, fname);
     }
 
-    // --- 保留原有本機檔案解析與自動欄位辨識 ---
+    // --- 本機檔案上傳與自動欄位辨識 ---
     function collectObjectArrays(node, path = "", results = []) {
       if (Array.isArray(node)) {
         const objs = node.filter(x => x && typeof x === "object" && !Array.isArray(x));
-        if (objs.length > 0) {
-          results.push({ path: path || "root", items: objs });
-        }
+        if (objs.length > 0) results.push({ path: path || "root", items: objs });
         node.forEach((child, i) => {
-          if (child && typeof child === "object") {
-            collectObjectArrays(child, `${path}[${i}]`, results);
-          }
+          if (child && typeof child === "object") collectObjectArrays(child, `${path}[${i}]`, results);
         });
       } else if (node && typeof node === "object") {
         Object.entries(node).forEach(([k, v]) => {
-          if (v && typeof v === "object") {
-            collectObjectArrays(v, path ? `${path}.${k}` : k, results);
-          }
+          if (v && typeof v === "object") collectObjectArrays(v, path ? `${path}.${k}` : k, results);
         });
       }
       return results;
@@ -339,25 +359,19 @@
         if (mode === "station") {
           const strVals = sampleVals.map(v => cleanCell(v)).filter(Boolean);
           const uniqueVals = new Set(strVals);
-          if (strVals.length > 0 && uniqueVals.size > 0 && uniqueVals.size <= Math.max(20, strVals.length * 0.6)) {
-            score += 20;
-          }
+          if (strVals.length > 0 && uniqueVals.size > 0 && uniqueVals.size <= Math.max(20, strVals.length * 0.6)) score += 20;
           if (strVals.some(s => /^(st|站|工站|op)/i.test(s))) score += 35;
           if (strVals.every(s => !isNaN(Number(s)) && Number(s) > 1000)) score -= 50;
         }
 
         if (mode === "duration") {
           const numVals = sampleVals.map(v => parseNumericValue(v)).filter(n => !isNaN(n) && n > 0 && n < 86400);
-          if (numVals.length >= sampleVals.length * 0.6) {
-            score += 30;
-          } else {
-            score -= 80;
-          }
+          if (numVals.length >= sampleVals.length * 0.6) score += 30;
+          else score -= 80;
           if (/id$|_no$|uuid|code|year|date|time|start|finish|end/i.test(lk) && !lk.includes("duration") && !lk.includes("ct") && !lk.includes("秒") && !lk.includes("工時")) {
             score -= 35;
           }
         }
-
         return score;
       }
 
@@ -416,20 +430,18 @@
       const cleaned = text.replace(/^\uFEFF/, "").trim();
       if (!cleaned) throw new Error(`${fileName} JSON 內容為空。`);
       let parsed;
-      try {
-        parsed = JSON.parse(cleaned);
-      } catch (e) {
-        throw new Error(`${fileName} JSON 格式無效，請確認語法是否正確。`);
-      }
+      try { parsed = JSON.parse(cleaned); } catch (e) { throw new Error(`${fileName} JSON 格式無效。`); }
 
-      // 若是 data.js 匯出的多表 JSON（含 ta1_events），優先擷取 ta1_events
-      if (parsed && typeof parsed === "object" && Array.isArray(parsed.ta1_events) && parsed.ta1_events.length > 0) {
-        const { rows, schema } = convertItemsToRows(parsed.ta1_events, `${fileName}-ta1_events`);
-        if (rows.length > 0) {
-          return {
-            rows,
-            note: `${fileName} [ta1_events] → 站別: "${schema.stationKey}"，秒數: "${schema.durationKey || (schema.startKey + ' ~ ' + schema.endKey)}"`
-          };
+      if (parsed && typeof parsed === "object") {
+        updateWipSummaryFromExported(parsed);
+        if (Array.isArray(parsed.ta1_events) && parsed.ta1_events.length > 0) {
+          const { rows, schema } = convertItemsToRows(parsed.ta1_events, `${fileName}-ta1_events`);
+          if (rows.length > 0) {
+            return {
+              rows,
+              note: `${fileName} [ta1_events] → 站別: "${schema.stationKey}"，秒數: "${schema.durationKey || (schema.startKey + ' ~ ' + schema.endKey)}"`
+            };
+          }
         }
       }
 
@@ -441,57 +453,42 @@
         const { rows, schema } = convertItemsToRows(cand.items, fileName);
         if (rows.length > 0) {
           allRows.push(...rows);
-          detectedNotes.push(
-            `${fileName} [${cand.path}] → 站別: "${schema.stationKey}"，秒數: "${schema.durationKey || (schema.startKey + ' ~ ' + schema.endKey)}"`
-          );
+          detectedNotes.push(`${fileName} [${cand.path}] → 站別: "${schema.stationKey}"，秒數: "${schema.durationKey || (schema.startKey + ' ~ ' + schema.endKey)}"`);
         }
       });
 
-      if (allRows.length === 0) {
-        throw new Error(`${fileName} 中找不到可辨識的「工作站」與「秒數/時間」資料。`);
-      }
+      if (allRows.length === 0) throw new Error(`${fileName} 中找不到可辨識的「工作站」與「秒數/時間」資料。`);
       return { rows: allRows, note: detectedNotes.join("；") };
     }
 
     function parseExcelBuffer(arrayBuffer, fileName = "") {
-      if (typeof XLSX === "undefined") {
-        throw new Error("Excel 解析元件尚未載入，請確認網路連線後重新整理頁面。");
-      }
+      if (typeof XLSX === "undefined") throw new Error("Excel 解析元件尚未載入。");
       const workbook = XLSX.read(arrayBuffer, { type: "array", cellDates: true });
       let combinedRows = [];
       let notes = [];
 
       workbook.SheetNames.forEach(sheetName => {
-        const sheet = workbook.Sheets[sheetName];
-        const jsonList = XLSX.utils.sheet_to_json(sheet, { defval: "" });
+        const jsonList = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName], { defval: "" });
         if (jsonList.length > 0) {
           const { rows, schema } = convertItemsToRows(jsonList, `${fileName}-${sheetName}`);
           if (rows.length > 0) {
             combinedRows.push(...rows);
-            notes.push(
-              `${fileName} [${sheetName}] → 站別: "${schema.stationKey}"，秒數: "${schema.durationKey || (schema.startKey + ' ~ ' + schema.endKey)}"`
-            );
+            notes.push(`${fileName} [${sheetName}] → 站別: "${schema.stationKey}"，秒數: "${schema.durationKey || (schema.startKey + ' ~ ' + schema.endKey)}"`);
           }
         }
       });
 
-      if (combinedRows.length === 0) {
-        throw new Error(`${fileName} 各工作表中找不到可辨識的「工作站」與「秒數/時間」欄位。`);
-      }
+      if (combinedRows.length === 0) throw new Error(`${fileName} 各工作表中找不到可辨識的「工作站」與「秒數/時間」欄位。`);
       return { rows: combinedRows, note: notes.join("；") };
     }
 
     function parseCSV(text, fileName = "") {
       if (typeof XLSX !== "undefined") {
         const workbook = XLSX.read(text, { type: "string" });
-        const sheet = workbook.Sheets[workbook.SheetNames[0]];
-        const jsonList = XLSX.utils.sheet_to_json(sheet, { defval: "" });
+        const jsonList = XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]], { defval: "" });
         const { rows, schema } = convertItemsToRows(jsonList, fileName);
         if (rows.length > 0) {
-          return {
-            rows,
-            note: `${fileName} → 站別: "${schema.stationKey}"，秒數: "${schema.durationKey || (schema.startKey + ' ~ ' + schema.endKey)}"`
-          };
+          return { rows, note: `${fileName} → 站別: "${schema.stationKey}"，秒數: "${schema.durationKey || (schema.startKey + ' ~ ' + schema.endKey)}"` };
         }
       }
       throw new Error(`${fileName} CSV 中找不到可辨識的「工作站」與「秒數/時間」欄位。`);
@@ -505,8 +502,7 @@
 
         if (lower.endsWith(".xlsx") || lower.endsWith(".xls")) {
           reader.onload = (evt) => {
-            try { resolve(parseExcelBuffer(evt.target.result, file.name)); }
-            catch (err) { reject(err); }
+            try { resolve(parseExcelBuffer(evt.target.result, file.name)); } catch (err) { reject(err); }
           };
           reader.readAsArrayBuffer(file);
         } else {
@@ -519,9 +515,7 @@
               } else {
                 resolve(parseCSV(text, file.name));
               }
-            } catch (err) {
-              reject(err);
-            }
+            } catch (err) { reject(err); }
           };
           reader.readAsText(file, "UTF-8");
         }
@@ -650,21 +644,10 @@
       }
     });
 
-    function loadSample() {
-      try {
-        document.getElementById("dataFileInput").value = "";
-        const parsed = parseJSON(SAMPLE_JSON, "預設範例");
-        allParsedRows = parsed.rows;
-        lastDetectedSummary = parsed.note;
-        currentFileLabel = "內建預設 JSON 資料";
-        populateRoundOptions(allParsedRows);
-        applyRoundFilter();
-      } catch (err) {
-        showError(err.message);
-      }
-    }
-
-    loadSample();
+    // 頁面開啟後自動從 Supabase 雲端載入資料
+    window.addEventListener("DOMContentLoaded", () => {
+      loadFromSupabase("G01", "TEST3");
+    });
   </script>
 </body>
 </html>
