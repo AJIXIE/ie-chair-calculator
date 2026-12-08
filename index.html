@@ -3,17 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>生產線 Cycle Time 與【計算步驟 3】互動分析器（支援 JSON / CSV）</title>
+  <title>生產線 Cycle Time 與【計算步驟 3】互動分析器（免改關鍵字自動辨識版）</title>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
   <style>
-    :root {
-      --bg: #f4f6f9;
-      --card: #ffffff;
-      --primary: #2563eb;
-      --danger: #dc2626;
-      --text: #1e293b;
-      --muted: #64748b;
-      --border: #e2e8f0;
-    }
+    :root { --bg: #f4f6f9; --card: #ffffff; --primary: #2563eb; --danger: #dc2626; --text: #1e293b; --muted: #64748b; --border: #e2e8f0; }
     * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans TC", sans-serif; }
     body { margin: 0; padding: 20px; background: var(--bg); color: var(--text); }
     .container { max-width: 1020px; margin: 0 auto; }
@@ -26,6 +19,7 @@
     button.secondary { background: #475569; }
     button:hover { opacity: 0.9; }
     .source-tag { display: inline-block; margin-top: 10px; padding: 4px 10px; border-radius: 6px; background: #eff6ff; color: var(--primary); font-size: 0.88rem; font-weight: 600; }
+    .mapping-box { margin-top: 10px; padding: 10px 12px; border-radius: 6px; background: #f8fafc; border: 1px dashed var(--border); font-size: 0.86rem; color: var(--muted); }
     .error { color: var(--danger); background: #fef2f2; border: 1px solid #fecaca; padding: 10px 12px; border-radius: 6px; margin-top: 10px; display: none; font-weight: 500; }
     .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px; margin-top: 12px; }
     .kpi-box { background: #f8fafc; border: 1px solid var(--border); border-radius: 8px; padding: 16px; }
@@ -42,368 +36,509 @@
   </style>
 </head>
 <body>
-<div class="container">
-  <h1>🏭 生產線 Cycle Time 與【計算步驟 3】互動分析器</h1>
+  <div class="container">
+    <h1>🏭 生產線 Cycle Time 與【計算步驟 3】互動分析器</h1>
 
-  <!-- 1. 檔案上傳區 -->
-  <div class="card">
-    <h2>1. 上傳 JSON（或 CSV）檔案</h2>
-    <div class="controls">
-      <label for="dataFileInput"><strong>選擇檔案（.json / .csv）：</strong></label>
-      <input type="file" id="dataFileInput" accept=".json,.csv,application/json,text/csv" />
-      <label for="roundSelect"><strong>篩選場次：</strong></label>
-      <select id="roundSelect" onchange="applyRoundFilter()">
-        <option value="__ALL__">全部有效紀錄</option>
-      </select>
-      <button class="secondary" onclick="loadSample()">還原預設 G12-T1 資料</button>
+    <!-- 1. 檔案上傳區 -->
+    <div class="card">
+      <h2>1. 上傳 Excel / JSON / CSV（免修改原始檔關鍵字，支援多檔合併）</h2>
+      <div class="controls">
+        <label for="dataFileInput"><strong>選擇檔案（.xlsx / .xls / .json / .csv）：</strong></label>
+        <input type="file" id="dataFileInput" accept=".xlsx,.xls,.json,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,application/json,text/csv" multiple />
+        <label for="roundSelect"><strong>篩選場次：</strong></label>
+        <select id="roundSelect" onchange="applyRoundFilter()">
+          <option value="__ALL__">全部有效紀錄</option>
+        </select>
+        <button class="secondary" onclick="loadSample()">還原預設 G12-T1 資料</button>
+      </div>
+      <div class="source-tag" id="dataSourceTag">目前資料來源：尚未載入</div>
+      <div class="mapping-box" id="autoMappingInfo">自動欄位辨識狀態：等待載入資料</div>
+      <div id="errorBox" class="error"></div>
     </div>
-    <div class="source-tag" id="dataSourceTag">目前資料來源：尚未載入</div>
-    <p style="font-size: 0.85rem; color: var(--muted); margin-bottom: 0;">
-      JSON 支援陣列 <code>[...]</code> 或包含 <code>data</code> / <code>records</code> / <code>rows</code> 陣列的物件；欄位支援站別（<code>station</code>、<code>工作站</code>、<code>站別</code>）與秒數（<code>duration_sec</code>、<code>cycle_time</code>、<code>作業秒數</code>、<code>工時</code>、<code>秒數</code>、<code>ct</code>）。
-    </p>
-    <div id="errorBox" class="error"></div>
-  </div>
 
-  <!-- 2. 計算步驟 3 專屬呈現區 -->
-  <div class="card">
-    <h2>2. 【計算步驟 3】整體生產活動 Cycle Time 與產出分析</h2>
-    <div class="grid-3">
-      <div class="kpi-box">
-        <div class="kpi-title">📦 共產出組數（總成品數）</div>
-        <div class="kpi-value" id="step3Units">-</div>
-        <div class="kpi-sub" id="step3EndStation">終點站實際產出組數</div>
+    <!-- 2. 計算步驟 3 專屬呈現區 -->
+    <div class="card">
+      <h2>2. 【計算步驟 3】整體生產活動 Cycle Time 與產出分析</h2>
+      <div class="grid-3">
+        <div class="kpi-box">
+          <div class="kpi-title">📦 共產出組數（總成品數）</div>
+          <div class="kpi-value" id="step3Units">-</div>
+          <div class="kpi-sub" id="step3EndStation">終點站實際產出組數</div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-title">⏳ 該次生產活動總耗時</div>
+          <div class="kpi-value" id="step3TotalTime">-</div>
+          <div class="kpi-sub" id="step3TimeRange">首件開工至末件完工</div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-title">🎯 本次生產活動 Cycle Time</div>
+          <div class="kpi-value" id="step3ActivityCT" style="color: var(--danger);">-</div>
+          <div class="kpi-sub" id="step3Formula">該次活動總生產時間 ÷ 共產出組數</div>
+        </div>
       </div>
-      <div class="kpi-box">
-        <div class="kpi-title">⏳ 該次生產活動總耗時</div>
-        <div class="kpi-value" id="step3TotalTime">-</div>
-        <div class="kpi-sub" id="step3TimeRange">首件開工至末件完工</div>
-      </div>
-      <div class="kpi-box">
-        <div class="kpi-title">🎯 本次生產活動 Cycle Time</div>
-        <div class="kpi-value" id="step3ActivityCT" style="color: var(--danger);">-</div>
-        <div class="kpi-sub" id="step3Formula">該次活動總生產時間 ÷ 共產出組數</div>
-      </div>
+    </div>
+
+    <!-- 3. 各工站作業時間與瓶頸分析 -->
+    <div class="card">
+      <h2>3. 各工作站作業 Cycle Time 與瓶頸站判定</h2>
+      <p id="bottleneckSummary" style="font-weight: 600; color: var(--danger);"></p>
+      <table>
+        <thead>
+          <tr>
+            <th>工作站 (Station)</th>
+            <th>加工筆數</th>
+            <th>平均作業 CT (秒)</th>
+            <th>總作業時間 (秒)</th>
+            <th>站間平衡閒置 (秒)</th>
+            <th>作業平衡率 (%)</th>
+            <th style="width: 180px;">工時視覺化</th>
+          </tr>
+        </thead>
+        <tbody id="stationTableBody"></tbody>
+      </table>
     </div>
   </div>
 
-  <!-- 3. 各工站作業時間與瓶頸分析 -->
-  <div class="card">
-    <h2>3. 各工作站作業 Cycle Time 與瓶頸站判定</h2>
-    <p id="bottleneckSummary" style="font-weight: 600; color: var(--danger);"></p>
-    <table>
-      <thead>
-        <tr>
-          <th>工作站 (Station)</th>
-          <th>加工筆數</th>
-          <th>平均作業 CT (秒)</th>
-          <th>總作業時間 (秒)</th>
-          <th>站間平衡閒置 (秒)</th>
-          <th>作業平衡率 (%)</th>
-          <th style="width: 180px;">工時視覺化</th>
-        </tr>
-      </thead>
-      <tbody id="stationTableBody"></tbody>
-    </table>
-  </div>
-</div>
+  <script>
+    const SAMPLE_JSON = JSON.stringify([
+      { group_id: "G12", round_flow_id: "G12-T1", product_id: "TEST1-P01", station: "ST03", start_time: "2026-11-24T07:49:23.810+00:00", finish_time: "2026-11-24T07:49:39.300+00:00", duration_sec: 15.5 },
+      { group_id: "G12", round_flow_id: "G12-T1", product_id: "TEST1-P01", station: "ST02", start_time: "2026-11-24T07:49:43.100+00:00", finish_time: "2026-11-24T07:49:58.600+00:00", duration_sec: 15.5 },
+      { group_id: "G12", round_flow_id: "G12-T1", product_id: "TEST1-P01", station: "ST01", start_time: "2026-11-24T07:50:05.200+00:00", finish_time: "2026-11-24T07:50:20.500+00:00", duration_sec: 15.3 },
+      { group_id: "G12", round_flow_id: "G12-T1", product_id: "TEST1-P02", station: "ST03", start_time: "2026-11-24T07:50:40.000+00:00", finish_time: "2026-11-24T07:50:56.100+00:00", duration_sec: 16.1 },
+      { group_id: "G12", round_flow_id: "G12-T1", product_id: "TEST1-P02", station: "ST02", start_time: "2026-11-24T07:50:59.000+00:00", finish_time: "2026-11-24T07:51:14.700+00:00", duration_sec: 15.7 },
+      { group_id: "G12", round_flow_id: "G12-T1", product_id: "TEST1-P02", station: "ST01", start_time: "2026-11-24T07:51:20.000+00:00", finish_time: "2026-11-24T07:51:35.700+00:00", duration_sec: 15.7 },
+      { group_id: "G12", round_flow_id: "G12-T1", product_id: "TEST1-P03", station: "ST03", start_time: "2026-11-24T07:51:43.000+00:00", finish_time: "2026-11-24T07:51:58.700+00:00", duration_sec: 15.7 },
+      { group_id: "G12", round_flow_id: "G12-T1", product_id: "TEST1-P03", station: "ST02", start_time: "2026-11-24T07:52:01.466+00:00", finish_time: "2026-11-24T07:52:17.635+00:00", duration_sec: 16.2 },
+      { group_id: "G12", round_flow_id: "G12-T1", product_id: "TEST1-P03", station: "ST01", start_time: "2026-11-24T07:52:34.480+00:00", finish_time: "2026-11-24T07:52:50.717+00:00", duration_sec: 16.2 }
+    ]);
 
-<script>
-const SAMPLE_JSON = JSON.stringify([
-  { group_id: "G12", round_flow_id: "G12-T1", product_id: "TEST1-P01", station: "ST03", start_time: "2026-11-24T07:49:23.810+00:00", finish_time: "2026-11-24T07:49:39.300+00:00", duration_sec: 15.5 },
-  { group_id: "G12", round_flow_id: "G12-T1", product_id: "TEST1-P01", station: "ST02", start_time: "2026-11-24T07:49:43.100+00:00", finish_time: "2026-11-24T07:49:58.600+00:00", duration_sec: 15.5 },
-  { group_id: "G12", round_flow_id: "G12-T1", product_id: "TEST1-P01", station: "ST01", start_time: "2026-11-24T07:50:05.200+00:00", finish_time: "2026-11-24T07:50:20.500+00:00", duration_sec: 15.3 },
-  { group_id: "G12", round_flow_id: "G12-T1", product_id: "TEST1-P02", station: "ST03", start_time: "2026-11-24T07:50:40.000+00:00", finish_time: "2026-11-24T07:50:56.100+00:00", duration_sec: 16.1 },
-  { group_id: "G12", round_flow_id: "G12-T1", product_id: "TEST1-P02", station: "ST02", start_time: "2026-11-24T07:50:59.000+00:00", finish_time: "2026-11-24T07:51:14.700+00:00", duration_sec: 15.7 },
-  { group_id: "G12", round_flow_id: "G12-T1", product_id: "TEST1-P02", station: "ST01", start_time: "2026-11-24T07:51:20.000+00:00", finish_time: "2026-11-24T07:51:35.700+00:00", duration_sec: 15.7 },
-  { group_id: "G12", round_flow_id: "G12-T1", product_id: "TEST1-P03", station: "ST03", start_time: "2026-11-24T07:51:43.000+00:00", finish_time: "2026-11-24T07:51:58.700+00:00", duration_sec: 15.7 },
-  { group_id: "G12", round_flow_id: "G12-T1", product_id: "TEST1-P03", station: "ST02", start_time: "2026-11-24T07:52:01.466+00:00", finish_time: "2026-11-24T07:52:17.635+00:00", duration_sec: 16.2 },
-  { group_id: "G12", round_flow_id: "G12-T1", product_id: "TEST1-P03", station: "ST01", start_time: "2026-11-24T07:52:34.480+00:00", finish_time: "2026-11-24T07:52:50.717+00:00", duration_sec: 16.2 }
-]);
+    let allParsedRows = [];
+    let currentFileLabel = "";
+    let lastDetectedSummary = "";
 
-let allParsedRows = [];
-let currentFileLabel = "";
-
-function showError(msg) {
-  const box = document.getElementById("errorBox");
-  if (!msg) { box.style.display = "none"; return; }
-  box.textContent = "⚠️ 錯誤：" + msg;
-  box.style.display = "block";
-}
-
-function cleanCell(val) {
-  if (val === null || val === undefined) return "";
-  return String(val).replace(/^\uFEFF/, "").replace(/^"|"$/g, "").trim();
-}
-
-function parseTimestampMs(val) {
-  if (val === null || val === undefined || val === "") return null;
-  if (typeof val === "number" && !isNaN(val)) {
-    return val > 1e12 ? val : val * 1000;
-  }
-  const cleaned = cleanCell(val);
-  if (!cleaned) return null;
-  const isoTs = Date.parse(cleaned);
-  if (!isNaN(isoTs)) return isoTs;
-
-  const isPM = cleaned.includes("下午") || /PM$/i.test(cleaned);
-  const isAM = cleaned.includes("上午") || /AM$/i.test(cleaned);
-  const timePart = cleaned.replace(/上午|下午|AM|PM/gi, "").trim();
-  const parts = timePart.split(":").map(Number);
-  if (parts.length >= 2 && !parts.some(isNaN)) {
-    let h = parts[0], m = parts[1], s = parts[2] || 0;
-    if (isPM && h < 12) h += 12;
-    if (isAM && h === 12) h = 0;
-    return ((h * 3600) + (m * 60) + s) * 1000;
-  }
-  return null;
-}
-
-function pickField(obj, candidates) {
-  const map = {};
-  Object.keys(obj || {}).forEach(k => {
-    map[String(k).trim().toLowerCase()] = obj[k];
-  });
-  for (const name of candidates) {
-    const key = name.toLowerCase();
-    if (key in map && map[key] !== undefined && map[key] !== null && String(map[key]).trim() !== "") {
-      return map[key];
+    function showError(msg) {
+      const box = document.getElementById("errorBox");
+      if (!msg) { box.style.display = "none"; return; }
+      box.textContent = "⚠️ 錯誤：" + msg;
+      box.style.display = "block";
     }
-  }
-  return undefined;
-}
 
-function parseJSON(text) {
-  const cleaned = text.replace(/^\uFEFF/, "").trim();
-  if (!cleaned) throw new Error("JSON 內容為空。");
-
-  let parsed;
-  try {
-    parsed = JSON.parse(cleaned);
-  } catch (e) {
-    throw new Error("JSON 格式無效，請確認是否為合法的 JSON 語法（雙引號、逗號與括號需正確）。");
-  }
-
-  let list = [];
-  if (Array.isArray(parsed)) {
-    list = parsed;
-  } else if (parsed && typeof parsed === "object") {
-    const foundArr = ["data", "records", "rows", "items", "list"].find(k => Array.isArray(parsed[k]));
-    if (foundArr) {
-      list = parsed[foundArr];
-    } else {
-      const firstArrVal = Object.values(parsed).find(v => Array.isArray(v));
-      if (firstArrVal) list = firstArrVal;
-      else list = [parsed];
+    function cleanCell(val) {
+      if (val === null || val === undefined) return "";
+      return String(val).replace(/^\uFEFF/, "").replace(/^"|"$/g, "").trim();
     }
-  }
 
-  if (!Array.isArray(list) || list.length === 0) {
-    throw new Error("JSON 內找不到可解析的資料陣列。");
-  }
+    function parseNumericValue(val) {
+      if (typeof val === "number") return isNaN(val) ? NaN : val;
+      if (val === null || val === undefined) return NaN;
+      const str = String(val).trim();
+      // 排除純日期或時間戳記字串
+      if (/^\d{4}[-/]\d{1,2}[-/]\d{1,2}/.test(str) || str.includes("T") && str.includes(":")) return NaN;
+      const cleaned = str.replace(/[^\d.-]/g, "");
+      if (!cleaned || cleaned === "-" || cleaned === ".") return NaN;
+      const num = Number(cleaned);
+      return isNaN(num) ? NaN : num;
+    }
 
-  const rows = [];
-  list.forEach((itemObj, idx) => {
-    if (!itemObj || typeof itemObj !== "object") return;
-    const rawStation = pickField(itemObj, ["station", "工作站", "站別", "st"]);
-    const rawCT = pickField(itemObj, ["duration_sec", "cycle_time", "作業秒數", "工時", "秒數", "ct", "時間"]);
-    const station = cleanCell(rawStation);
-    const numStr = rawCT !== undefined ? String(rawCT).replace(/[^\d.-]/g, "") : "";
-    const ct = numStr === "" ? NaN : Number(numStr);
-    if (!station || isNaN(ct)) return;
+    function parseTimestampMs(val) {
+      if (val === null || val === undefined || val === "") return null;
+      if (val instanceof Date && !isNaN(val.getTime())) return val.getTime();
+      if (typeof val === "number" && !isNaN(val)) {
+        if (val > 20000 && val < 100000) {
+          return Math.round((val - 25569) * 86400 * 1000);
+        }
+        return val > 1e12 ? val : val * 1000;
+      }
+      const cleaned = cleanCell(val);
+      if (!cleaned) return null;
+      const isoTs = Date.parse(cleaned);
+      if (!isNaN(isoTs)) return isoTs;
 
-    const rawItem = pickField(itemObj, ["item", "product", "product_id", "產品", "工件", "料號"]);
-    const rawRound = pickField(itemObj, ["round_flow_id", "場次", "round", "group_id"]);
-    const rawStart = pickField(itemObj, ["start_time", "開始時間", "start"]);
-    const rawEnd = pickField(itemObj, ["finish_time", "end_time", "結束時間", "end"]);
+      const isPM = cleaned.includes("下午") || /PM$/i.test(cleaned);
+      const isAM = cleaned.includes("上午") || /AM$/i.test(cleaned);
+      const timePart = cleaned.replace(/上午|下午|AM|PM/gi, "").trim();
+      const parts = timePart.split(":").map(Number);
+      if (parts.length >= 2 && !parts.some(isNaN)) {
+        let h = parts[0], m = parts[1], s = parts[2] || 0;
+        if (isPM && h < 12) h += 12;
+        if (isAM && h === 12) h = 0;
+        return ((h * 3600) + (m * 60) + s) * 1000;
+      }
+      return null;
+    }
 
-    rows.push({
-      item: cleanCell(rawItem) || `Item-${idx + 1}`,
-      round: cleanCell(rawRound) || "未分場次",
-      station,
-      ct,
-      startMs: parseTimestampMs(rawStart),
-      endMs: parseTimestampMs(rawEnd)
+    // 深度收集 JSON 中所有扁平化的物件陣列
+    function collectObjectArrays(node, path = "", results = []) {
+      if (Array.isArray(node)) {
+        const objs = node.filter(x => x && typeof x === "object" && !Array.isArray(x));
+        if (objs.length > 0) {
+          results.push({ path: path || "root", items: objs });
+        }
+        node.forEach((child, i) => {
+          if (child && typeof child === "object") {
+            collectObjectArrays(child, `${path}[${i}]`, results);
+          }
+        });
+      } else if (node && typeof node === "object") {
+        Object.entries(node).forEach(([k, v]) => {
+          if (v && typeof v === "object") {
+            collectObjectArrays(v, path ? `${path}.${k}` : k, results);
+          }
+        });
+      }
+      return results;
+    }
+
+    // 自動推斷物件陣列的「站別」、「秒數」、「場次」、「工件」、「起訖時間」欄位
+    function inferSchema(items) {
+      const keySet = new Set();
+      items.slice(0, 100).forEach(obj => Object.keys(obj).forEach(k => keySet.add(k)));
+      const keys = Array.from(keySet);
+
+      const stationHints = ["station", "st", "工作站", "站別", "站點", "工站", "stage", "node", "step"];
+      const durationHints = ["duration", "cycle", "ct", "sec", "second", "秒", "工時", "耗時", "時間", "elapsed", "作業"];
+      const roundHints = ["round", "flow", "group", "batch", "session", "場次", "組別", "梯次", "班別"];
+      const itemHints = ["product", "item", "part", "unit", "piece", "工件", "產品", "料號", "編號", "序號"];
+      const startHints = ["start", "begin", "open", "arrival", "開始", "起", "進站"];
+      const endHints = ["finish", "end", "close", "complete", "exit", "結束", "完工", "迄", "出站"];
+
+      function scoreKey(key, hints, mode) {
+        const lk = String(key).toLowerCase();
+        let score = 0;
+        hints.forEach(h => {
+          if (lk === h) score += 100;
+          else if (lk.includes(h)) score += 40;
+        });
+
+        const sampleVals = items.slice(0, 80).map(o => o[key]).filter(v => v !== null && v !== undefined && String(v).trim() !== "");
+        if (sampleVals.length === 0) return -999;
+
+        if (mode === "station") {
+          const strVals = sampleVals.map(v => cleanCell(v)).filter(Boolean);
+          const uniqueVals = new Set(strVals);
+          // 站別通常是重複出現的短標籤（如 ST01, ST02, ST03 或站名）
+          if (strVals.length > 0 && uniqueVals.size > 0 && uniqueVals.size <= Math.max(20, strVals.length * 0.6)) {
+            score += 20;
+          }
+          if (strVals.some(s => /^(st|站|工站|op)/i.test(s))) score += 35;
+          if (strVals.every(s => !isNaN(Number(s)) && Number(s) > 1000)) score -= 50;
+        }
+
+        if (mode === "duration") {
+          const numVals = sampleVals.map(v => parseNumericValue(v)).filter(n => !isNaN(n) && n > 0 && n < 86400);
+          if (numVals.length >= sampleVals.length * 0.6) {
+            score += 30;
+          } else {
+            score -= 80;
+          }
+          // 避免把純 ID 或年份當作秒數
+          if (/id$|_no$|uuid|code|year|date|time|start|finish|end/i.test(lk) && !lk.includes("duration") && !lk.includes("ct") && !lk.includes("秒") && !lk.includes("工時")) {
+            score -= 35;
+          }
+        }
+
+        return score;
+      }
+
+      const bestStation = keys
+        .map(k => ({ key: k, score: scoreKey(k, stationHints, "station") }))
+        .sort((a, b) => b.score - a.score)[0];
+
+      const bestDuration = keys
+        .map(k => ({ key: k, score: scoreKey(k, durationHints, "duration") }))
+        .sort((a, b) => b.score - a.score)[0];
+
+      const bestRound = keys
+        .map(k => ({ key: k, score: scoreKey(k, roundHints, "meta") }))
+        .sort((a, b) => b.score - a.score)[0];
+
+      const bestItem = keys
+        .map(k => ({ key: k, score: scoreKey(k, itemHints, "meta") }))
+        .sort((a, b) => b.score - a.score)[0];
+
+      const bestStart = keys
+        .map(k => ({ key: k, score: scoreKey(k, startHints, "meta") }))
+        .sort((a, b) => b.score - a.score)[0];
+
+      const bestEnd = keys
+        .map(k => ({ key: k, score: scoreKey(k, endHints, "meta") }))
+        .sort((a, b) => b.score - a.score)[0];
+
+      return {
+        stationKey: bestStation && bestStation.score > 0 ? bestStation.key : null,
+        durationKey: bestDuration && bestDuration.score > 0 ? bestDuration.key : null,
+        roundKey: bestRound && bestRound.score > 0 ? bestRound.key : null,
+        itemKey: bestItem && bestItem.score > 0 ? bestItem.key : null,
+        startKey: bestStart && bestStart.score > 0 ? bestStart.key : null,
+        endKey: bestEnd && bestEnd.score > 0 ? bestEnd.key : null
+      };
+    }
+
+    // 將推斷出的欄位轉換為標準分析列（若無秒數欄位則自動用起訖時間差計算）
+    function convertItemsToRows(items, sourceTag = "") {
+      const schema = inferSchema(items);
+      if (!schema.stationKey) return { rows: [], schema };
+
+      const rows = [];
+      items.forEach((obj, idx) => {
+        const station = cleanCell(obj[schema.stationKey]);
+        if (!station) return;
+
+        const startMs = schema.startKey ? parseTimestampMs(obj[schema.startKey]) : null;
+        const endMs = schema.endKey ? parseTimestampMs(obj[schema.endKey]) : null;
+
+        let ct = schema.durationKey ? parseNumericValue(obj[schema.durationKey]) : NaN;
+        if ((isNaN(ct) || ct <= 0) && startMs !== null && endMs !== null && endMs >= startMs) {
+          ct = (endMs - startMs) / 1000;
+        }
+        if (isNaN(ct) || ct < 0) return;
+
+        const roundVal = schema.roundKey ? cleanCell(obj[schema.roundKey]) : "";
+        const itemVal = schema.itemKey ? cleanCell(obj[schema.itemKey]) : "";
+
+        rows.push({
+          item: itemVal || `Item-${idx + 1}`,
+          round: roundVal || (sourceTag ? `未分場次 (${sourceTag})` : "未分場次"),
+          station,
+          ct,
+          startMs,
+          endMs
+        });
+      });
+
+      return { rows, schema };
+    }
+
+    function parseJSON(text, fileName = "") {
+      const cleaned = text.replace(/^\uFEFF/, "").trim();
+      if (!cleaned) throw new Error(`${fileName} JSON 內容為空。`);
+      let parsed;
+      try {
+        parsed = JSON.parse(cleaned);
+      } catch (e) {
+        throw new Error(`${fileName} JSON 格式無效，請確認語法是否正確。`);
+      }
+
+      const candidates = collectObjectArrays(parsed);
+      let allRows = [];
+      let detectedNotes = [];
+
+      candidates.forEach(cand => {
+        const { rows, schema } = convertItemsToRows(cand.items, fileName);
+        if (rows.length > 0) {
+          allRows.push(...rows);
+          detectedNotes.push(
+            `${fileName} [${cand.path}] → 站別: "${schema.stationKey}"，秒數: "${schema.durationKey || (schema.startKey + ' ~ ' + schema.endKey)}"`
+          );
+        }
+      });
+
+      if (allRows.length === 0) {
+        throw new Error(`${fileName} 中找不到可辨識的「工作站」與「秒數/時間」資料。`);
+      }
+      return { rows: allRows, note: detectedNotes.join("；") };
+    }
+
+    function parseExcelBuffer(arrayBuffer, fileName = "") {
+      if (typeof XLSX === "undefined") {
+        throw new Error("Excel 解析元件尚未載入，請確認網路連線後重新整理頁面。");
+      }
+      const workbook = XLSX.read(arrayBuffer, { type: "array", cellDates: true });
+      let combinedRows = [];
+      let notes = [];
+
+      workbook.SheetNames.forEach(sheetName => {
+        const sheet = workbook.Sheets[sheetName];
+        const jsonList = XLSX.utils.sheet_to_json(sheet, { defval: "" });
+        if (jsonList.length > 0) {
+          const { rows, schema } = convertItemsToRows(jsonList, `${fileName}-${sheetName}`);
+          if (rows.length > 0) {
+            combinedRows.push(...rows);
+            notes.push(
+              `${fileName} [${sheetName}] → 站別: "${schema.stationKey}"，秒數: "${schema.durationKey || (schema.startKey + ' ~ ' + schema.endKey)}"`
+            );
+          }
+        }
+      });
+
+      if (combinedRows.length === 0) {
+        throw new Error(`${fileName} 各工作表中找不到可辨識的「工作站」與「秒數/時間」欄位。`);
+      }
+      return { rows: combinedRows, note: notes.join("；") };
+    }
+
+    function parseCSV(text, fileName = "") {
+      if (typeof XLSX !== "undefined") {
+        const workbook = XLSX.read(text, { type: "string" });
+        const sheet = workbook.Sheets[workbook.SheetNames[0]];
+        const jsonList = XLSX.utils.sheet_to_json(sheet, { defval: "" });
+        const { rows, schema } = convertItemsToRows(jsonList, fileName);
+        if (rows.length > 0) {
+          return {
+            rows,
+            note: `${fileName} → 站別: "${schema.stationKey}"，秒數: "${schema.durationKey || (schema.startKey + ' ~ ' + schema.endKey)}"`
+          };
+        }
+      }
+      throw new Error(`${fileName} CSV 中找不到可辨識的「工作站」與「秒數/時間」欄位。`);
+    }
+
+    function readSingleFile(file) {
+      return new Promise((resolve, reject) => {
+        const lower = file.name.toLowerCase();
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error(`無法讀取檔案：${file.name}`));
+
+        if (lower.endsWith(".xlsx") || lower.endsWith(".xls")) {
+          reader.onload = (evt) => {
+            try { resolve(parseExcelBuffer(evt.target.result, file.name)); }
+            catch (err) { reject(err); }
+          };
+          reader.readAsArrayBuffer(file);
+        } else {
+          reader.onload = (evt) => {
+            try {
+              const text = evt.target.result;
+              const trimmed = text.replace(/^\uFEFF/, "").trim();
+              if (lower.endsWith(".json") || trimmed.startsWith("{") || trimmed.startsWith("[")) {
+                resolve(parseJSON(text, file.name));
+              } else {
+                resolve(parseCSV(text, file.name));
+              }
+            } catch (err) {
+              reject(err);
+            }
+          };
+          reader.readAsText(file, "UTF-8");
+        }
+      });
+    }
+
+    function populateRoundOptions(rows) {
+      const select = document.getElementById("roundSelect");
+      const rounds = [...new Set(rows.map(r => r.round))];
+      select.innerHTML = `<option value="__ALL__">全部有效紀錄 (${rows.length} 筆)</option>`;
+      rounds.forEach(r => {
+        const cnt = rows.filter(x => x.round === r).length;
+        const opt = document.createElement("option");
+        opt.value = r;
+        opt.textContent = `${r} (${cnt} 筆)`;
+        select.appendChild(opt);
+      });
+      select.value = rounds.length === 1 ? rounds[0] : "__ALL__";
+    }
+
+    function applyRoundFilter() {
+      const sel = document.getElementById("roundSelect").value;
+      const filtered = sel === "__ALL__" ? allParsedRows : allParsedRows.filter(r => r.round === sel);
+      renderAnalysis(filtered, `${currentFileLabel}｜場次：${sel === "__ALL__" ? "全部" : sel}`);
+    }
+
+    function renderAnalysis(rows, labelText) {
+      showError("");
+      document.getElementById("dataSourceTag").textContent = `目前資料來源：${labelText}（共 ${rows.length} 筆）`;
+      document.getElementById("autoMappingInfo").textContent = `自動欄位辨識：${lastDetectedSummary || "已自動對應站別與秒數"}`;
+
+      const stationNames = [...new Set(rows.map(r => r.station))].sort();
+      const stats = stationNames.map(st => {
+        const list = rows.filter(r => r.station === st);
+        const total = list.reduce((acc, cur) => acc + cur.ct, 0);
+        const avg = total / list.length;
+        return { station: st, count: list.length, total, avg };
+      });
+
+      const maxAvgCT = Math.max(...stats.map(s => s.avg));
+      const bottleneck = stats.find(s => s.avg === maxAvgCT);
+
+      const tbody = document.getElementById("stationTableBody");
+      tbody.innerHTML = "";
+      stats.forEach(s => {
+        const isBN = s.avg === maxAvgCT;
+        const idle = maxAvgCT - s.avg;
+        const util = maxAvgCT > 0 ? (s.avg / maxAvgCT) * 100 : 0;
+        const pctWidth = maxAvgCT > 0 ? (s.avg / maxAvgCT) * 100 : 0;
+
+        tbody.innerHTML += `
+          <tr>
+            <td><strong>${s.station}</strong> ${isBN ? '<span class="badge-bottleneck">🚨 瓶頸站</span>' : ''}</td>
+            <td>${s.count}</td>
+            <td><strong>${s.avg.toFixed(2)}</strong> 秒</td>
+            <td>${s.total.toFixed(1)} 秒</td>
+            <td>${idle.toFixed(2)} 秒</td>
+            <td>${util.toFixed(1)}%</td>
+            <td>
+              <div class="bar-wrap">
+                <div class="bar-fill ${isBN ? 'bottleneck' : ''}" style="width:${pctWidth}%"></div>
+              </div>
+            </td>
+          </tr>
+        `;
+      });
+
+      document.getElementById("bottleneckSummary").textContent =
+        `🚨 產線作業瓶頸站：${bottleneck.station}（平均作業 Cycle Time = ${bottleneck.avg.toFixed(2)} 秒）`;
+
+      const endStationStat = stats[stats.length - 1];
+      const totalUnits = endStationStat.count;
+
+      const validStarts = rows.map(r => r.startMs).filter(v => v !== null);
+      const validEnds = rows.map(r => r.endMs).filter(v => v !== null);
+      const totalWorkSec = rows.reduce((a, b) => a + b.ct, 0);
+
+      let totalDurationSec = 0;
+      let timeRangeText = "";
+      if (validStarts.length > 0 && validEnds.length > 0) {
+        const minStart = Math.min(...validStarts);
+        const maxEnd = Math.max(...validEnds);
+        totalDurationSec = Math.max(0, (maxEnd - minStart) / 1000);
+        timeRangeText = `${new Date(minStart).toLocaleTimeString("zh-TW", { hour12: false })} ➔ ${new Date(maxEnd).toLocaleTimeString("zh-TW", { hour12: false })}`;
+      } else {
+        totalDurationSec = totalWorkSec;
+        timeRangeText = "無開始/結束時間欄位，改以總作業時間合計";
+      }
+
+      const activityCT = totalUnits > 0 ? (totalDurationSec / totalUnits) : 0;
+
+      document.getElementById("step3Units").textContent = `${totalUnits} 組`;
+      document.getElementById("step3EndStation").textContent = `終點站 ${endStationStat.station} 實際產出組數`;
+      document.getElementById("step3TotalTime").textContent = `${totalDurationSec.toFixed(1)} 秒`;
+      document.getElementById("step3TimeRange").textContent = timeRangeText;
+      document.getElementById("step3ActivityCT").textContent = `${activityCT.toFixed(1)} 秒 / 組`;
+      document.getElementById("step3Formula").textContent =
+        `${totalDurationSec.toFixed(1)} 秒 ÷ ${totalUnits} 組 = 平均每 ${activityCT.toFixed(1)} 秒產出 1 組`;
+    }
+
+    document.getElementById("dataFileInput").addEventListener("change", async function(e) {
+      const files = Array.from(e.target.files);
+      if (files.length === 0) return;
+
+      try {
+        const results = await Promise.all(files.map(f => readSingleFile(f)));
+        allParsedRows = results.flatMap(r => r.rows);
+        lastDetectedSummary = results.map(r => r.note).filter(Boolean).join(" | ");
+        currentFileLabel = `已載入 ${files.length} 個檔案（${files.map(f => f.name).join(" + ")}）`;
+        populateRoundOptions(allParsedRows);
+        applyRoundFilter();
+      } catch (err) {
+        showError(err.message);
+      }
     });
-  });
 
-  if (rows.length === 0) {
-    throw new Error("JSON 中沒有找到有效的工站與秒數資料（需包含 station 與 duration_sec / cycle_time 等欄位）。");
-  }
-  return rows;
-}
-
-function parseCSV(text) {
-  const normalized = text.replace(/^\uFEFF/, "").trim();
-  const lines = normalized.split(/\r?\n/).filter(l => l.trim() !== "");
-  if (lines.length < 2) throw new Error("CSV 內容不足，至少需要標題列與一筆資料。");
-
-  const headers = lines[0].split(",").map(h => cleanCell(h).toLowerCase());
-  const idxItem = headers.findIndex(h => ["item", "product", "product_id", "產品", "工件", "料號"].includes(h));
-  const idxStation = headers.findIndex(h => ["station", "工作站", "站別", "st"].includes(h));
-  const idxCT = headers.findIndex(h => ["duration_sec", "cycle_time", "作業秒數", "工時", "秒數", "ct", "時間"].includes(h));
-  const idxStart = headers.findIndex(h => ["start_time", "開始時間", "start"].includes(h));
-  const idxEnd = headers.findIndex(h => ["finish_time", "end_time", "結束時間", "end"].includes(h));
-  const idxRound = headers.findIndex(h => ["round_flow_id", "場次", "round", "group_id"].includes(h));
-
-  if (idxStation === -1 || idxCT === -1) {
-    throw new Error("找不到必要欄位！請確認第一列標題包含工作站與秒數欄位。");
-  }
-
-  const rows = [];
-  for (let i = 1; i < lines.length; i++) {
-    const cols = lines[i].split(",").map(c => cleanCell(c));
-    const station = cols[idxStation];
-    const rawNum = cols[idxCT] ? cols[idxCT].replace(/[^\d.-]/g, "") : "";
-    const ct = rawNum === "" ? NaN : Number(rawNum);
-    if (!station || isNaN(ct)) continue;
-    rows.push({
-      item: idxItem !== -1 && cols[idxItem] ? cols[idxItem] : `Item-${i}`,
-      round: idxRound !== -1 && cols[idxRound] ? cols[idxRound] : "未分場次",
-      station,
-      ct,
-      startMs: idxStart !== -1 ? parseTimestampMs(cols[idxStart]) : null,
-      endMs: idxEnd !== -1 ? parseTimestampMs(cols[idxEnd]) : null
-    });
-  }
-
-  if (rows.length === 0) throw new Error("沒有解析到任何有效的工站數值資料列。");
-  return rows;
-}
-
-function parseDataByContentOrName(text, fileName = "") {
-  const lower = fileName.toLowerCase();
-  const trimmed = text.replace(/^\uFEFF/, "").trim();
-  if (lower.endsWith(".json") || trimmed.startsWith("{") || trimmed.startsWith("[")) {
-    return parseJSON(text);
-  }
-  return parseCSV(text);
-}
-
-function populateRoundOptions(rows) {
-  const select = document.getElementById("roundSelect");
-  const rounds = [...new Set(rows.map(r => r.round))];
-  select.innerHTML = `<option value="__ALL__">全部有效紀錄 (${rows.length} 筆)</option>`;
-  rounds.forEach(r => {
-    const cnt = rows.filter(x => x.round === r).length;
-    const opt = document.createElement("option");
-    opt.value = r;
-    opt.textContent = `${r} (${cnt} 筆)`;
-    select.appendChild(opt);
-  });
-  if (rounds.includes("G12-T1")) {
-    select.value = "G12-T1";
-  } else {
-    select.value = "__ALL__";
-  }
-}
-
-function applyRoundFilter() {
-  const sel = document.getElementById("roundSelect").value;
-  const filtered = sel === "__ALL__" ? allParsedRows : allParsedRows.filter(r => r.round === sel);
-  renderAnalysis(filtered, `${currentFileLabel}｜場次：${sel === "__ALL__" ? "全部" : sel}`);
-}
-
-function renderAnalysis(rows, labelText) {
-  showError("");
-  document.getElementById("dataSourceTag").textContent = `目前資料來源：${labelText}（共 ${rows.length} 筆）`;
-
-  const stationNames = [...new Set(rows.map(r => r.station))].sort();
-  const stats = stationNames.map(st => {
-    const list = rows.filter(r => r.station === st);
-    const total = list.reduce((acc, cur) => acc + cur.ct, 0);
-    const avg = total / list.length;
-    return { station: st, count: list.length, total, avg };
-  });
-
-  const maxAvgCT = Math.max(...stats.map(s => s.avg));
-  const bottleneck = stats.find(s => s.avg === maxAvgCT);
-
-  const tbody = document.getElementById("stationTableBody");
-  tbody.innerHTML = "";
-  stats.forEach(s => {
-    const isBN = s.avg === maxAvgCT;
-    const idle = maxAvgCT - s.avg;
-    const util = maxAvgCT > 0 ? (s.avg / maxAvgCT) * 100 : 0;
-    const pctWidth = maxAvgCT > 0 ? (s.avg / maxAvgCT) * 100 : 0;
-    tbody.innerHTML += `
-      <tr>
-        <td><strong>${s.station}</strong> ${isBN ? '<span class="badge-bottleneck">🚨 瓶頸站</span>' : ''}</td>
-        <td>${s.count}</td>
-        <td><strong>${s.avg.toFixed(2)}</strong> 秒</td>
-        <td>${s.total.toFixed(1)} 秒</td>
-        <td>${idle.toFixed(2)} 秒</td>
-        <td>${util.toFixed(1)}%</td>
-        <td>
-          <div class="bar-wrap">
-            <div class="bar-fill ${isBN ? 'bottleneck' : ''}" style="width:${pctWidth}%"></div>
-          </div>
-        </td>
-      </tr>
-    `;
-  });
-
-  document.getElementById("bottleneckSummary").textContent =
-    `🚨 產線作業瓶頸站：${bottleneck.station}（平均作業 Cycle Time = ${bottleneck.avg.toFixed(2)} 秒）`;
-
-  const endStationStat = stats[stats.length - 1];
-  const totalUnits = endStationStat.count;
-
-  const validStarts = rows.map(r => r.startMs).filter(v => v !== null);
-  const validEnds = rows.map(r => r.endMs).filter(v => v !== null);
-  const totalWorkSec = rows.reduce((a, b) => a + b.ct, 0);
-
-  let totalDurationSec = 0;
-  let timeRangeText = "";
-  if (validStarts.length > 0 && validEnds.length > 0) {
-    const minStart = Math.min(...validStarts);
-    const maxEnd = Math.max(...validEnds);
-    totalDurationSec = Math.max(0, (maxEnd - minStart) / 1000);
-    timeRangeText = `${new Date(minStart).toLocaleTimeString("zh-TW", { hour12: false })} ➔ ${new Date(maxEnd).toLocaleTimeString("zh-TW", { hour12: false })}`;
-  } else {
-    totalDurationSec = totalWorkSec;
-    timeRangeText = "無開始/結束時間欄位，改以總作業時間合計";
-  }
-
-  const activityCT = totalUnits > 0 ? (totalDurationSec / totalUnits) : 0;
-
-  document.getElementById("step3Units").textContent = `${totalUnits} 組`;
-  document.getElementById("step3EndStation").textContent = `終點站 ${endStationStat.station} 實際產出組數`;
-  document.getElementById("step3TotalTime").textContent = `${totalDurationSec.toFixed(1)} 秒`;
-  document.getElementById("step3TimeRange").textContent = timeRangeText;
-  document.getElementById("step3ActivityCT").textContent = `${activityCT.toFixed(1)} 秒 / 組`;
-  document.getElementById("step3Formula").textContent = `${totalDurationSec.toFixed(1)} 秒 ÷ ${totalUnits} 組 = 平均每 ${activityCT.toFixed(1)} 秒產出 1 組`;
-}
-
-document.getElementById("dataFileInput").addEventListener("change", function(e) {
-  const file = e.target.files[0];
-  if (!file) return;
-  const reader = new FileReader();
-  reader.onload = function(evt) {
-    try {
-      allParsedRows = parseDataByContentOrName(evt.target.result, file.name);
-      currentFileLabel = `上傳檔案：${file.name}`;
-      populateRoundOptions(allParsedRows);
-      applyRoundFilter();
-    } catch (err) {
-      showError(err.message);
+    function loadSample() {
+      try {
+        document.getElementById("dataFileInput").value = "";
+        const parsed = parseJSON(SAMPLE_JSON, "預設範例");
+        allParsedRows = parsed.rows;
+        lastDetectedSummary = parsed.note;
+        currentFileLabel = "內建預設 JSON 資料";
+        populateRoundOptions(allParsedRows);
+        applyRoundFilter();
+      } catch (err) {
+        showError(err.message);
+      }
     }
-  };
-  reader.readAsText(file, "UTF-8");
-});
 
-function loadSample() {
-  try {
-    document.getElementById("dataFileInput").value = "";
-    allParsedRows = parseJSON(SAMPLE_JSON);
-    currentFileLabel = "內建預設 JSON 資料";
-    populateRoundOptions(allParsedRows);
-    applyRoundFilter();
-  } catch (err) {
-    showError(err.message);
-  }
-}
-
-loadSample();
-</script>
+    loadSample();
+  </script>
 </body>
 </html>
