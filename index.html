@@ -3,22 +3,27 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>生產線 Cycle Time 與【計算步驟 3】互動分析器（免改關鍵字自動辨識版）</title>
+  <title>生產線 Cycle Time 與【計算步驟 3】互動分析器（Supabase 直連 + 檔案上傳）</title>
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+  <!-- 載入 Supabase 唯讀匯出工具 data.js -->
+  <script src="./data.js"></script>
   <style>
-    :root { --bg: #f4f6f9; --card: #ffffff; --primary: #2563eb; --danger: #dc2626; --text: #1e293b; --muted: #64748b; --border: #e2e8f0; }
+    :root { --bg: #f4f6f9; --card: #ffffff; --primary: #2563eb; --success: #059669; --danger: #dc2626; --text: #1e293b; --muted: #64748b; --border: #e2e8f0; }
     * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans TC", sans-serif; }
     body { margin: 0; padding: 20px; background: var(--bg); color: var(--text); }
     .container { max-width: 1020px; margin: 0 auto; }
     h1 { font-size: 1.5rem; margin-bottom: 16px; }
     .card { background: var(--card); border-radius: 10px; padding: 20px; margin-bottom: 20px; box-shadow: 0 1px 3px rgba(0,0,0,0.08); border: 1px solid var(--border); }
     .card h2 { font-size: 1.15rem; margin-top: 0; border-bottom: 1px solid var(--border); padding-bottom: 10px; }
-    .controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+    .controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 12px; }
+    .divider { border-top: 1px dashed var(--border); margin: 14px 0; }
     input[type="file"], select { padding: 7px 10px; border: 1px solid var(--border); border-radius: 6px; background: #fff; }
     button { background: var(--primary); color: #fff; border: none; padding: 9px 16px; border-radius: 6px; cursor: pointer; font-weight: 600; }
+    button.supabase-btn { background: var(--success); }
     button.secondary { background: #475569; }
     button:hover { opacity: 0.9; }
-    .source-tag { display: inline-block; margin-top: 10px; padding: 4px 10px; border-radius: 6px; background: #eff6ff; color: var(--primary); font-size: 0.88rem; font-weight: 600; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .source-tag { display: inline-block; margin-top: 6px; padding: 4px 10px; border-radius: 6px; background: #eff6ff; color: var(--primary); font-size: 0.88rem; font-weight: 600; }
     .mapping-box { margin-top: 10px; padding: 10px 12px; border-radius: 6px; background: #f8fafc; border: 1px dashed var(--border); font-size: 0.86rem; color: var(--muted); }
     .error { color: var(--danger); background: #fef2f2; border: 1px solid #fecaca; padding: 10px 12px; border-radius: 6px; margin-top: 10px; display: none; font-weight: 500; }
     .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px; margin-top: 12px; }
@@ -39,18 +44,37 @@
   <div class="container">
     <h1>🏭 生產線 Cycle Time 與【計算步驟 3】互動分析器</h1>
 
-    <!-- 1. 檔案上傳區 -->
+    <!-- 1. 資料來源區：Supabase 直連 + 本機檔案上傳 -->
     <div class="card">
-      <h2>1. 上傳 Excel / JSON / CSV（免修改原始檔關鍵字，支援多檔合併）</h2>
+      <h2>1. 連線 Supabase 雲端資料庫 或 上傳本機檔案（Excel / JSON / CSV）</h2>
+
+      <!-- Supabase 直連控制列 -->
       <div class="controls">
-        <label for="dataFileInput"><strong>選擇檔案（.xlsx / .xls / .json / .csv）：</strong></label>
+        <button class="supabase-btn" id="btnLoadSupabase" onclick="loadFromSupabase()">☁️ 從 Supabase 載入資料</button>
+        <label for="sbGroupSelect"><strong>組別：</strong></label>
+        <select id="sbGroupSelect" onchange="applySupabaseSelection()" disabled>
+          <option value="ALL">全部組別 (ALL)</option>
+        </select>
+        <label for="sbRoundSelect"><strong>場次：</strong></label>
+        <select id="sbRoundSelect" onchange="applySupabaseSelection()" disabled>
+          <option value="ALL">全部場次 (ALL)</option>
+        </select>
+        <button class="secondary" id="btnExportSbJson" onclick="exportCurrentSupabaseJSON()" disabled>⬇️ 下載目前篩選 JSON</button>
+      </div>
+
+      <div class="divider"></div>
+
+      <!-- 本機多檔上傳與場次篩選列 -->
+      <div class="controls">
+        <label for="dataFileInput"><strong>或上傳檔案（.xlsx / .xls / .json / .csv）：</strong></label>
         <input type="file" id="dataFileInput" accept=".xlsx,.xls,.json,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,application/json,text/csv" multiple />
-        <label for="roundSelect"><strong>篩選場次：</strong></label>
+        <label for="roundSelect"><strong>檔案場次篩選：</strong></label>
         <select id="roundSelect" onchange="applyRoundFilter()">
           <option value="__ALL__">全部有效紀錄</option>
         </select>
         <button class="secondary" onclick="loadSample()">還原預設 G12-T1 資料</button>
       </div>
+
       <div class="source-tag" id="dataSourceTag">目前資料來源：尚未載入</div>
       <div class="mapping-box" id="autoMappingInfo">自動欄位辨識狀態：等待載入資料</div>
       <div id="errorBox" class="error"></div>
@@ -112,6 +136,7 @@
       { group_id: "G12", round_flow_id: "G12-T1", product_id: "TEST1-P03", station: "ST01", start_time: "2026-11-24T07:52:34.480+00:00", finish_time: "2026-11-24T07:52:50.717+00:00", duration_sec: 16.2 }
     ]);
 
+    let supabaseSnapshot = null;
     let allParsedRows = [];
     let currentFileLabel = "";
     let lastDetectedSummary = "";
@@ -166,6 +191,107 @@
       return null;
     }
 
+    // 將 data.js 抓到的 ta1_events 轉成分析列
+    function extractRowsFromSupabase(snapshot, group = "ALL", round = "ALL") {
+      const exported = window.ModelABData.exportJSON(snapshot, group, round);
+      const events = Array.isArray(exported.ta1_events) ? exported.ta1_events : [];
+      const rows = [];
+
+      events.forEach((ev, idx) => {
+        const meta = snapshot.identify(ev, "ta1_events");
+        const station = cleanCell(ev.station_id || ev.station || ev.站別);
+        if (!station) return;
+
+        const startMs = parseTimestampMs(ev.started_at || ev.start_time || ev.created_at);
+        const endMs = parseTimestampMs(ev.ended_at || ev.finish_time || ev.completed_at);
+
+        let ct = parseNumericValue(ev.duration_sec ?? ev.cycle_time ?? ev.ct);
+        if ((isNaN(ct) || ct <= 0) && startMs !== null && endMs !== null && endMs >= startMs) {
+          ct = (endMs - startMs) / 1000;
+        }
+        if (isNaN(ct) || ct < 0) return;
+
+        const gLabel = meta.group || cleanCell(ev.group_id) || "未分組";
+        const rLabel = meta.round || cleanCell(ev.round) || "未分場次";
+
+        rows.push({
+          item: cleanCell(ev.product_id) || `Event-${idx + 1}`,
+          round: `${gLabel}-${rLabel}`,
+          station,
+          ct,
+          startMs,
+          endMs
+        });
+      });
+
+      return rows;
+    }
+
+    async function loadFromSupabase() {
+      if (!window.ModelABData || typeof window.ModelABData.load !== "function") {
+        showError("找不到 data.js 或 ModelABData 尚未載入，請確認 data.js 檔案位置與內容。");
+        return;
+      }
+
+      const btn = document.getElementById("btnLoadSupabase");
+      btn.disabled = true;
+      btn.textContent = "⏳ 連線讀取中...";
+      showError("");
+
+      try {
+        supabaseSnapshot = await window.ModelABData.load();
+        const groups = [...new Set(supabaseSnapshot.pairs.map(p => p.group))];
+        const rounds = [...new Set(supabaseSnapshot.pairs.map(p => p.round))];
+
+        const gSel = document.getElementById("sbGroupSelect");
+        const rSel = document.getElementById("sbRoundSelect");
+
+        gSel.innerHTML = `<option value="ALL">全部組別 (ALL)</option>` +
+          groups.map(g => `<option value="${g}">${g}</option>`).join("");
+        rSel.innerHTML = `<option value="ALL">全部場次 (ALL)</option>` +
+          rounds.map(r => `<option value="${r}">${r}</option>`).join("");
+
+        gSel.disabled = false;
+        rSel.disabled = false;
+        document.getElementById("btnExportSbJson").disabled = false;
+
+        applySupabaseSelection();
+      } catch (err) {
+        showError("Supabase 連線失敗：" + err.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "☁️ 從 Supabase 載入資料";
+      }
+    }
+
+    function applySupabaseSelection() {
+      if (!supabaseSnapshot) return;
+      const g = document.getElementById("sbGroupSelect").value;
+      const r = document.getElementById("sbRoundSelect").value;
+      const rows = extractRowsFromSupabase(supabaseSnapshot, g, r);
+
+      if (rows.length === 0) {
+        showError(`目前選取（組別：${g}、場次：${r}）在 ta1_events 中沒有找到有效工站與秒數紀錄。`);
+        return;
+      }
+
+      allParsedRows = rows;
+      currentFileLabel = `Supabase 雲端（組別：${g}｜場次：${r}）`;
+      lastDetectedSummary = `ta1_events (event) → 站別: "station_id"，秒數: "duration_sec"（起訖時間: started_at ~ ended_at）`;
+      populateRoundOptions(allParsedRows);
+      renderAnalysis(allParsedRows, currentFileLabel);
+    }
+
+    function exportCurrentSupabaseJSON() {
+      if (!supabaseSnapshot || !window.ModelABData) return;
+      const g = document.getElementById("sbGroupSelect").value;
+      const r = document.getElementById("sbRoundSelect").value;
+      const jsonObj = window.ModelABData.exportJSON(supabaseSnapshot, g, r);
+      const fname = window.ModelABData.filename(g, r);
+      window.ModelABData.download(jsonObj, fname);
+    }
+
+    // --- 保留原有本機檔案解析與自動欄位辨識 ---
     function collectObjectArrays(node, path = "", results = []) {
       if (Array.isArray(node)) {
         const objs = node.filter(x => x && typeof x === "object" && !Array.isArray(x));
@@ -294,6 +420,17 @@
         parsed = JSON.parse(cleaned);
       } catch (e) {
         throw new Error(`${fileName} JSON 格式無效，請確認語法是否正確。`);
+      }
+
+      // 若是 data.js 匯出的多表 JSON（含 ta1_events），優先擷取 ta1_events
+      if (parsed && typeof parsed === "object" && Array.isArray(parsed.ta1_events) && parsed.ta1_events.length > 0) {
+        const { rows, schema } = convertItemsToRows(parsed.ta1_events, `${fileName}-ta1_events`);
+        if (rows.length > 0) {
+          return {
+            rows,
+            note: `${fileName} [ta1_events] → 站別: "${schema.stationKey}"，秒數: "${schema.durationKey || (schema.startKey + ' ~ ' + schema.endKey)}"`
+          };
+        }
       }
 
       const candidates = collectObjectArrays(parsed);
@@ -477,7 +614,6 @@
         timeRangeText = `${startFmt} ➔ ${endFmt}`;
       }
 
-      // 若時間戳記差值為 0（例如資料裡的時間欄位都是 08:00:00 或無起訖時間），改以各站總作業時間合計作為總耗時
       if (diffSec > 0) {
         totalDurationSec = diffSec;
       } else {
@@ -519,4 +655,16 @@
         document.getElementById("dataFileInput").value = "";
         const parsed = parseJSON(SAMPLE_JSON, "預設範例");
         allParsedRows = parsed.rows;
-        lastDetectedSummary =
+        lastDetectedSummary = parsed.note;
+        currentFileLabel = "內建預設 JSON 資料";
+        populateRoundOptions(allParsedRows);
+        applyRoundFilter();
+      } catch (err) {
+        showError(err.message);
+      }
+    }
+
+    loadSample();
+  </script>
+</body>
+</html>
