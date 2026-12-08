@@ -3,17 +3,18 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>生產線 Cycle Time 與【計算步驟 3】互動分析器（Supabase 自動載入版）</title>
+  <title>生產線 Cycle Time 與【計算步驟 3】互動分析器（含 WIP 對照）</title>
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
   <script src="./data.js"></script>
   <style>
-    :root { --bg: #f4f6f9; --card: #ffffff; --primary: #2563eb; --success: #059669; --danger: #dc2626; --text: #1e293b; --muted: #64748b; --border: #e2e8f0; }
+    :root { --bg: #f4f6f9; --card: #ffffff; --primary: #2563eb; --success: #059669; --danger: #dc2626; --amber: #d97706; --text: #1e293b; --muted: #64748b; --border: #e2e8f0; }
     * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans TC", sans-serif; }
     body { margin: 0; padding: 20px; background: var(--bg); color: var(--text); }
-    .container { max-width: 1020px; margin: 0 auto; }
+    .container { max-width: 1060px; margin: 0 auto; }
     h1 { font-size: 1.5rem; margin-bottom: 16px; }
     .card { background: var(--card); border-radius: 10px; padding: 20px; margin-bottom: 20px; box-shadow: 0 1px 3px rgba(0,0,0,0.08); border: 1px solid var(--border); }
     .card h2 { font-size: 1.15rem; margin-top: 0; border-bottom: 1px solid var(--border); padding-bottom: 10px; }
+    .card h3 { font-size: 1rem; margin: 18px 0 8px; color: var(--text); }
     .controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 12px; }
     .divider { border-top: 1px dashed var(--border); margin: 14px 0; }
     input[type="file"], select { padding: 7px 10px; border: 1px solid var(--border); border-radius: 6px; background: #fff; }
@@ -30,13 +31,16 @@
     .kpi-title { font-size: 0.85rem; color: var(--muted); margin-bottom: 6px; }
     .kpi-value { font-size: 1.6rem; font-weight: 700; color: var(--primary); }
     .kpi-sub { font-size: 0.82rem; color: var(--muted); margin-top: 6px; line-height: 1.4; }
-    table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 0.92rem; }
-    th, td { padding: 10px 12px; border-bottom: 1px solid var(--border); text-align: left; }
+    table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 0.9rem; }
+    th, td { padding: 9px 12px; border-bottom: 1px solid var(--border); text-align: left; }
     th { background: #f8fafc; font-weight: 600; }
     .badge-bottleneck { background: #fee2e2; color: var(--danger); padding: 2px 8px; border-radius: 999px; font-size: 0.8rem; font-weight: 600; }
+    .delta-pos { color: var(--danger); font-weight: 600; }
+    .delta-neg { color: var(--success); font-weight: 600; }
     .bar-wrap { background: #e2e8f0; border-radius: 4px; height: 14px; width: 100%; overflow: hidden; }
     .bar-fill { height: 100%; background: var(--primary); }
     .bar-fill.bottleneck { background: var(--danger); }
+    .table-scroll { max-height: 320px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; }
   </style>
 </head>
 <body>
@@ -73,7 +77,6 @@
 
       <div class="source-tag" id="dataSourceTag">目前資料來源：正在連線 Supabase 雲端資料庫...</div>
       <div class="mapping-box" id="autoMappingInfo">自動欄位辨識狀態：等待載入資料</div>
-      <div class="mapping-box" id="wipSummaryBox">WIP 變化摘要：尚未載入 WIP 紀錄</div>
       <div id="errorBox" class="error"></div>
     </div>
 
@@ -117,6 +120,61 @@
         </thead>
         <tbody id="stationTableBody"></tbody>
       </table>
+    </div>
+
+    <!-- 4. WIP（在製品）變化明細與對照區 -->
+    <div class="card">
+      <h2>4. WIP（在製品）變化明細與對照區（對照 solution.png）</h2>
+      <div class="grid-3">
+        <div class="kpi-box">
+          <div class="kpi-title">📌 最新 / 目前 WIP 數量</div>
+          <div class="kpi-value" id="wipCurrentVal" style="color: var(--amber);">-</div>
+          <div class="kpi-sub" id="wipCurrentSub">依 ta5_wip_timeline 或事件紀錄計算</div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-title">📈 期間最高 WIP 水位</div>
+          <div class="kpi-value" id="wipPeakVal" style="color: var(--danger);">-</div>
+          <div class="kpi-sub" id="wipPeakSub">觀察瓶頸站前是否累積</div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-title">🕒 WIP 變動事件筆數</div>
+          <div class="kpi-value" id="wipEventCount">-</div>
+          <div class="kpi-sub" id="wipEventSub">ta5_wip_timeline 紀錄數</div>
+        </div>
+      </div>
+
+      <h3>各工站 WIP 對照（station_wip 與事件開工/完工 WIP）</h3>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>工作站 / 項目</th>
+              <th>station_wip 設定/數量</th>
+              <th>事件開工前 WIP (max)</th>
+              <th>事件完工後 WIP (max)</th>
+              <th>該站事件筆數</th>
+            </tr>
+          </thead>
+          <tbody id="wipStationTableBody"></tbody>
+        </table>
+      </div>
+
+      <h3>WIP 時間序列變動歷程（ta5_wip_timeline，方便逐筆對照 solution.png）</h3>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>事件時間 (event_time)</th>
+              <th>工站 / 緩衝區</th>
+              <th>事件類型</th>
+              <th>變動量 (delta_wip)</th>
+              <th>變動後 WIP (wip_after)</th>
+            </tr>
+          </thead>
+          <tbody id="wipTimelineTableBody"></tbody>
+        </table>
+      </div>
     </div>
   </div>
 
@@ -176,37 +234,130 @@
       return null;
     }
 
-    function updateWipSummaryFromExported(exported) {
-      const wipTimeline = Array.isArray(exported.ta5_wip_timeline) ? exported.ta5_wip_timeline : [];
-      const stationWip = Array.isArray(exported.ta2_station_wip) ? exported.ta2_station_wip : [];
-      const events = Array.isArray(exported.ta1_events) ? exported.ta1_events : [];
+    function formatTimeLabel(val) {
+      const ms = parseTimestampMs(val);
+      if (ms === null) return cleanCell(val) || "-";
+      const d = new Date(ms);
+      return d.toLocaleTimeString("zh-TW", { hour12: false });
+    }
 
-      if (wipTimeline.length > 0) {
-        const totalDelta = wipTimeline.reduce((acc, r) => acc + (parseNumericValue(r.delta_wip) || 0), 0);
-        const lastAfter = wipTimeline[wipTimeline.length - 1]?.wip_after;
-        document.getElementById("wipSummaryBox").textContent =
-          `WIP 變化摘要（ta5_wip_timeline 共 ${wipTimeline.length} 筆事件）：累計變動 delta_wip = ${totalDelta >= 0 ? "+" : ""}${totalDelta}，最新 wip_after = ${lastAfter ?? "-"}`;
-      } else if (stationWip.length > 0) {
-        const summary = stationWip
-          .map(w => `${cleanCell(w.station_id || w.station || "項目")}: ${w.input_wip ?? "-"}`)
-          .join("、");
-        document.getElementById("wipSummaryBox").textContent =
-          `WIP 變化摘要（ta2_station_wip 共 ${stationWip.length} 筆）：${summary}`;
-      } else {
-        const beforeList = events.map(e => parseNumericValue(e.wip_before_start)).filter(n => !isNaN(n));
-        const afterList = events.map(e => parseNumericValue(e.wip_after_finish)).filter(n => !isNaN(n));
-        if (beforeList.length > 0 || afterList.length > 0) {
-          document.getElementById("wipSummaryBox").textContent =
-            `WIP 變化摘要（ta1_events 開工/完工 WIP）：開工前最高 ${beforeList.length ? Math.max(...beforeList) : "-"}，完工後最高 ${afterList.length ? Math.max(...afterList) : "-"}`;
-        } else {
-          document.getElementById("wipSummaryBox").textContent = "WIP 變化摘要：此篩選範圍無 WIP 數值紀錄";
+    function renderWipDetails(exported) {
+      const wipTimeline = Array.isArray(exported?.ta5_wip_timeline) ? exported.ta5_wip_timeline : [];
+      const stationWip = Array.isArray(exported?.ta2_station_wip) ? exported.ta2_station_wip : [];
+      const events = Array.isArray(exported?.ta1_events) ? exported.ta1_events : [];
+
+      // 排序時間序列
+      const sortedTimeline = [...wipTimeline].sort((a, b) => {
+        const ta = parseTimestampMs(a.event_time ?? a.created_at) ?? 0;
+        const tb = parseTimestampMs(b.event_time ?? b.created_at) ?? 0;
+        return ta - tb;
+      });
+
+      const afterVals = sortedTimeline.map(r => parseNumericValue(r.wip_after)).filter(n => !isNaN(n));
+      const beforeEvVals = events.map(e => parseNumericValue(e.wip_before_start)).filter(n => !isNaN(n));
+      const afterEvVals = events.map(e => parseNumericValue(e.wip_after_finish)).filter(n => !isNaN(n));
+      const inputWipVals = stationWip.map(w => parseNumericValue(w.input_wip)).filter(n => !isNaN(n));
+
+      const allWipCandidates = [...afterVals, ...beforeEvVals, ...afterEvVals, ...inputWipVals];
+      const peakWip = allWipCandidates.length > 0 ? Math.max(...allWipCandidates) : null;
+      const latestWip = afterVals.length > 0
+        ? afterVals[afterVals.length - 1]
+        : (afterEvVals.length > 0 ? afterEvVals[afterEvVals.length - 1] : null);
+
+      document.getElementById("wipCurrentVal").textContent = latestWip !== null ? `${latestWip}` : "-";
+      document.getElementById("wipCurrentSub").textContent = sortedTimeline.length > 0
+        ? `最新一筆 wip_after（共 ${sortedTimeline.length} 筆變動）`
+        : "目前無 ta5_wip_timeline 變動紀錄";
+
+      document.getElementById("wipPeakVal").textContent = peakWip !== null ? `${peakWip}` : "-";
+      document.getElementById("wipPeakSub").textContent = peakWip !== null
+        ? "可對照 solution.png 最高在製品數量"
+        : "無可用 WIP 數值";
+
+      document.getElementById("wipEventCount").textContent = `${sortedTimeline.length} 筆`;
+      document.getElementById("wipEventSub").textContent = `事件表 ta1_events 共 ${events.length} 筆`;
+
+      // 彙整各工站 WIP 對照
+      const stMap = new Map();
+      const ensureSt = (st) => {
+        if (!stMap.has(st)) {
+          stMap.set(st, { station: st, inputWip: [], beforeWip: [], afterWip: [], eventCount: 0 });
         }
+        return stMap.get(st);
+      };
+
+      stationWip.forEach(w => {
+        const st = cleanCell(w.station_id || w.station || "未命名");
+        const rec = ensureSt(st);
+        const val = parseNumericValue(w.input_wip);
+        if (!isNaN(val)) rec.inputWip.push(val);
+      });
+
+      events.forEach(e => {
+        const st = cleanCell(e.station_id || e.station || "未命名");
+        const rec = ensureSt(st);
+        rec.eventCount += 1;
+        const b = parseNumericValue(e.wip_before_start);
+        const a = parseNumericValue(e.wip_after_finish);
+        if (!isNaN(b)) rec.beforeWip.push(b);
+        if (!isNaN(a)) rec.afterWip.push(a);
+      });
+
+      const wipStBody = document.getElementById("wipStationTableBody");
+      wipStBody.innerHTML = "";
+      const sortedStations = [...stMap.values()].sort((a, b) => a.station.localeCompare(b.station, undefined, { numeric: true }));
+
+      if (sortedStations.length === 0) {
+        wipStBody.innerHTML = `<tr><td colspan="5" style="color:var(--muted);">目前資料無各站 WIP 紀錄</td></tr>`;
+      } else {
+        sortedStations.forEach(s => {
+          const inpText = s.inputWip.length ? s.inputWip.join(" / ") : "-";
+          const bText = s.beforeWip.length ? `${Math.max(...s.beforeWip)}` : "-";
+          const aText = s.afterWip.length ? `${Math.max(...s.afterWip)}` : "-";
+          wipStBody.innerHTML += `
+            <tr>
+              <td><strong>${s.station}</strong></td>
+              <td>${inpText}</td>
+              <td>${bText}</td>
+              <td>${aText}</td>
+              <td>${s.eventCount}</td>
+            </tr>
+          `;
+        });
+      }
+
+      // 渲染 ta5_wip_timeline 明細
+      const tlBody = document.getElementById("wipTimelineTableBody");
+      tlBody.innerHTML = "";
+      if (sortedTimeline.length === 0) {
+        tlBody.innerHTML = `<tr><td colspan="6" style="color:var(--muted);">目前篩選條件下無 ta5_wip_timeline 時間序列紀錄</td></tr>`;
+      } else {
+        sortedTimeline.forEach((item, idx) => {
+          const delta = parseNumericValue(item.delta_wip);
+          const deltaStr = isNaN(delta) ? (cleanCell(item.delta_wip) || "-") : (delta > 0 ? `+${delta}` : `${delta}`);
+          const deltaClass = !isNaN(delta) && delta > 0 ? "delta-pos" : (!isNaN(delta) && delta < 0 ? "delta-neg" : "");
+          const stLabel = cleanCell(item.station_id || item.buffer_id || item.from_station || item.to_station || "-");
+          const evType = cleanCell(item.event_type || "-");
+          const afterVal = item.wip_after ?? "-";
+          const tLabel = formatTimeLabel(item.event_time ?? item.created_at);
+
+          tlBody.innerHTML += `
+            <tr>
+              <td>${idx + 1}</td>
+              <td>${tLabel}</td>
+              <td><strong>${stLabel}</strong></td>
+              <td>${evType}</td>
+              <td class="${deltaClass}">${deltaStr}</td>
+              <td><strong>${afterVal}</strong></td>
+            </tr>
+          `;
+        });
       }
     }
 
     function extractRowsFromSupabase(snapshot, group = "ALL", round = "ALL") {
       const exported = window.ModelABData.exportJSON(snapshot, group, round);
-      updateWipSummaryFromExported(exported);
+      renderWipDetails(exported);
 
       const events = Array.isArray(exported.ta1_events) ? exported.ta1_events : [];
       const rows = [];
@@ -265,17 +416,11 @@
         rSel.innerHTML = `<option value="ALL">全部場次 (ALL)</option>` +
           rounds.map(r => `<option value="${r}">${r}</option>`).join("");
 
-        if (preferredGroup && groups.includes(preferredGroup)) {
-          gSel.value = preferredGroup;
-        } else if (groups.includes("G01")) {
-          gSel.value = "G01";
-        }
+        if (preferredGroup && groups.includes(preferredGroup)) gSel.value = preferredGroup;
+        else if (groups.includes("G01")) gSel.value = "G01";
 
-        if (preferredRound && rounds.includes(preferredRound)) {
-          rSel.value = preferredRound;
-        } else if (rounds.includes("TEST3")) {
-          rSel.value = "TEST3";
-        }
+        if (preferredRound && rounds.includes(preferredRound)) rSel.value = preferredRound;
+        else if (rounds.includes("TEST3")) rSel.value = "TEST3";
 
         gSel.disabled = false;
         rSel.disabled = false;
@@ -303,7 +448,7 @@
 
       allParsedRows = rows;
       currentFileLabel = `Supabase 雲端（組別：${g}｜場次：${r}）`;
-      lastDetectedSummary = `ta1_events (event) → 站別: "station_id"，秒數: "duration_sec"（起訖時間: started_at ~ ended_at）`;
+      lastDetectedSummary = `ta1_events (event) → 站別: "station_id"，秒數: "duration_sec"（起訖時間: start_time ~ finish_time）`;
       populateRoundOptions(allParsedRows);
       renderAnalysis(allParsedRows, currentFileLabel);
     }
@@ -433,7 +578,7 @@
       try { parsed = JSON.parse(cleaned); } catch (e) { throw new Error(`${fileName} JSON 格式無效。`); }
 
       if (parsed && typeof parsed === "object") {
-        updateWipSummaryFromExported(parsed);
+        renderWipDetails(parsed);
         if (Array.isArray(parsed.ta1_events) && parsed.ta1_events.length > 0) {
           const { rows, schema } = convertItemsToRows(parsed.ta1_events, `${fileName}-ta1_events`);
           if (rows.length > 0) {
@@ -468,7 +613,8 @@
       let notes = [];
 
       workbook.SheetNames.forEach(sheetName => {
-        const jsonList = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName], { defval: "" });
+        const sheet = workbook.Sheets[sheetName];
+        const jsonList = XLSX.utils.sheet_to_json(sheet, { defval: "" });
         if (jsonList.length > 0) {
           const { rows, schema } = convertItemsToRows(jsonList, `${fileName}-${sheetName}`);
           if (rows.length > 0) {
@@ -644,7 +790,6 @@
       }
     });
 
-    // 頁面開啟後自動從 Supabase 雲端載入資料
     window.addEventListener("DOMContentLoaded", () => {
       loadFromSupabase("G01", "TEST3");
     });
