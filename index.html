@@ -132,15 +132,22 @@
       gap: 8px;
       align-items: center;
     }
-    pre.json-box {
-      margin: 10px 0 0;
-      padding: 12px;
-      border-radius: 8px;
-      background: #111827;
-      color: #e5e7eb;
+    .flow-meta {
+      display: inline-block;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: #eff6ff;
+      color: #1d4ed8;
       font-size: 0.82rem;
-      max-height: 240px;
-      overflow: auto;
+      font-weight: 600;
+    }
+    .flow-wrap {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: #f9fafb;
+      padding: 14px;
+      overflow-x: auto;
+      min-height: 155px;
     }
     .metrics {
       display: grid;
@@ -180,7 +187,7 @@
 <body>
   <div class="wrap">
     <h1>生產線 Cycle Time 與【計算步驟 3】分析器</h1>
-    <p class="desc">可隨時同步任何一組別與任何一次測試至 Supabase，並支援 CSV / JSON / Excel 上傳與組別多選。</p>
+    <p class="desc">可隨時同步任何一組別與任何一次測試至 Supabase，並讓生產流程圖與步驟 3 指標即時連動當前測試。</p>
 
     <section class="card">
       <h2>1. 任意組別與場次同步、資料上傳與篩選</h2>
@@ -232,12 +239,13 @@
       </div>
 
       <div style="margin-top: 14px;">
-        <div class="toolbar" style="margin-bottom: 6px;">
-          <strong style="font-size: 0.92rem;">產生的 JSON 格式（<span id="jsonCount">0</span> 筆）</strong>
-          <button id="btnCopyJson" type="button">複製 JSON</button>
-          <button id="btnDownloadJson" type="button">下載 JSON</button>
+        <div class="box-head" style="margin-bottom: 8px;">
+          <span>生產流程圖（即時同步當前測試內容）</span>
+          <span id="flowMetaBadge" class="flow-meta">目前測試：尚未載入</span>
         </div>
-        <pre id="jsonView" class="json-box">[]</pre>
+        <div id="flowContainer" class="flow-wrap">
+          <div class="empty">請先載入資料以顯示與當前測試同步的生產流程圖</div>
+        </div>
       </div>
     </section>
 
@@ -403,7 +411,8 @@
     const appState = {
       rows: [],
       selectedGroups: new Set(),
-      selectedTrial: "__ALL__"
+      selectedTrial: "__ALL__",
+      overrideTrialLabel: null
     };
 
     const ui = {
@@ -419,10 +428,8 @@
       trialSelect: document.getElementById("trialSelect"),
       customTrialInput: document.getElementById("customTrialInput"),
       btnSyncCustomTrial: document.getElementById("btnSyncCustomTrial"),
-      jsonCount: document.getElementById("jsonCount"),
-      jsonView: document.getElementById("jsonView"),
-      btnCopyJson: document.getElementById("btnCopyJson"),
-      btnDownloadJson: document.getElementById("btnDownloadJson"),
+      flowMetaBadge: document.getElementById("flowMetaBadge"),
+      flowContainer: document.getElementById("flowContainer"),
       outCount: document.getElementById("outCount"),
       outTotalTime: document.getElementById("outTotalTime"),
       outOverallCT: document.getElementById("outOverallCT"),
@@ -432,6 +439,76 @@
     function setMsg(text, mode = "info") {
       ui.statusBox.textContent = text;
       ui.statusBox.className = "status" + (mode === "ok" ? " ok" : mode === "err" ? " err" : "");
+    }
+
+    function escapeXml(str) {
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function getCurrentTestLabel(activeRows) {
+      if (!appState.rows.length) return "尚未載入";
+      const groupsText = appState.selectedGroups.size
+        ? Array.from(appState.selectedGroups).join(", ")
+        : "未勾選組別";
+      const trialText = appState.overrideTrialLabel
+        ? `指定第 ${appState.overrideTrialLabel} 次`
+        : appState.selectedTrial === "__ALL__"
+          ? "全部場次"
+          : `第 ${appState.selectedTrial} 次`;
+      return `${groupsText}｜${trialText}（${activeRows.length} 筆）`;
+    }
+
+    function renderProcessFlow(stations, activeRows) {
+      ui.flowMetaBadge.textContent = `目前測試：${getCurrentTestLabel(activeRows)}`;
+
+      if (!stations || !stations.length) {
+        ui.flowContainer.innerHTML = `<div class="empty">目前勾選條件無工作站流程可顯示</div>`;
+        return;
+      }
+
+      const boxW = 152;
+      const boxH = 96;
+      const gapX = 48;
+      const padX = 20;
+      const padY = 22;
+      const totalW = padX * 2 + stations.length * boxW + (stations.length - 1) * gapX;
+      const totalH = padY * 2 + boxH;
+
+      const svgParts = [
+        `<svg width="${totalW}" height="${totalH}" viewBox="0 0 ${totalW} ${totalH}" xmlns="http://www.w3.org/2000/svg">`,
+        `<defs><marker id="flowArrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#4b5563"/></marker></defs>`
+      ];
+
+      stations.forEach((s, idx) => {
+        const x = padX + idx * (boxW + gapX);
+        const y = padY;
+        const stroke = s.bottleneck ? "#dc2626" : "#2563eb";
+        const fill = s.bottleneck ? "#fef2f2" : "#ffffff";
+        const titleColor = s.bottleneck ? "#991b1b" : "#1e3a8a";
+
+        svgParts.push(
+          `<rect x="${x}" y="${y}" width="${boxW}" height="${boxH}" rx="10" ry="10" fill="${fill}" stroke="${stroke}" stroke-width="2"/>`,
+          `<text x="${x + boxW / 2}" y="${y + 25}" text-anchor="middle" font-size="14" font-weight="700" fill="${titleColor}">${escapeXml(s.name)}${s.bottleneck ? " (瓶頸)" : ""}</text>`,
+          `<text x="${x + boxW / 2}" y="${y + 50}" text-anchor="middle" font-size="13" fill="#111827">平均 ${s.avg.toFixed(2)} 秒</text>`,
+          `<text x="${x + boxW / 2}" y="${y + 73}" text-anchor="middle" font-size="12" fill="#6b7280">筆數 ${s.n}｜總計 ${s.sum.toFixed(1)}s</text>`
+        );
+
+        if (idx < stations.length - 1) {
+          const x1 = x + boxW + 4;
+          const x2 = x + boxW + gapX - 6;
+          const cy = y + boxH / 2;
+          svgParts.push(
+            `<line x1="${x1}" y1="${cy}" x2="${x2}" y2="${cy}" stroke="#4b5563" stroke-width="2" marker-end="url(#flowArrow)"/>`
+          );
+        }
+      });
+
+      svgParts.push(`</svg>`);
+      ui.flowContainer.innerHTML = svgParts.join("");
     }
 
     function parseCSV(text) {
@@ -521,6 +598,7 @@
           cb.type = "checkbox";
           cb.checked = appState.selectedGroups.has(g);
           cb.addEventListener("change", () => {
+            appState.overrideTrialLabel = null;
             if (cb.checked) appState.selectedGroups.add(g);
             else appState.selectedGroups.delete(g);
             renderPage();
@@ -590,16 +668,9 @@
 
     function renderPage() {
       const active = getActiveRows();
-      const jsonReady = active.map(({ group, trial, station, cycleTime }) => ({
-        group_id: group,
-        run_code: String(trial),
-        station_id: station,
-        duration_sec: cycleTime
-      }));
-      ui.jsonView.textContent = JSON.stringify(jsonReady, null, 2);
-      ui.jsonCount.textContent = String(jsonReady.length);
-
       const res = calcStep3(active);
+      renderProcessFlow(res.stations, active);
+
       if (!active.length) {
         ui.outCount.textContent = "-";
         ui.outTotalTime.textContent = "-";
@@ -637,6 +708,7 @@
       appState.rows = rows;
       appState.selectedGroups.clear();
       appState.selectedTrial = "__ALL__";
+      appState.overrideTrialLabel = null;
       refreshFilters();
       renderPage();
       const groups = Array.from(new Set(rows.map((r) => r.group))).join(", ");
@@ -644,11 +716,15 @@
       setMsg(`已從「${sourceName}」載入 ${rows.length} 筆資料（組別：${groups}｜場次：${trials}）。`, "ok");
     }
 
-    async function runSync(rowsToSync, labelText) {
+    async function runSync(rowsToSync, labelText, overrideLabel = null) {
       if (!rowsToSync.length) {
         setMsg("目前沒有符合條件可同步的資料，請先載入資料或勾選組別。", "err");
         return;
       }
+      appState.overrideTrialLabel = overrideLabel;
+      const res = calcStep3(rowsToSync);
+      renderProcessFlow(res.stations, rowsToSync);
+
       const bridge = getBridge();
       ui.btnSyncCurrentFilter.disabled = true;
       ui.btnSyncSelectedGroupsAllTrials.disabled = true;
@@ -656,7 +732,7 @@
       setMsg(`正在同步「${labelText}」（共 ${rowsToSync.length} 筆）至 Supabase (event)...`);
       try {
         await bridge.syncToSupabase(rowsToSync, "event", "completed");
-        setMsg(`已成功同步「${labelText}」共 ${rowsToSync.length} 筆至 Supabase (event)。`, "ok");
+        setMsg(`已成功同步「${labelText}」共 ${rowsToSync.length} 筆至 Supabase (event)，流程圖已同步更新。`, "ok");
       } catch (err) {
         setMsg(err.message, "err");
       } finally {
@@ -673,7 +749,7 @@
         : "未勾選組別";
       const trialText =
         appState.selectedTrial === "__ALL__" ? "全部場次" : `第 ${appState.selectedTrial} 次`;
-      runSync(active, `${groupsText} / ${trialText}`);
+      runSync(active, `${groupsText} / ${trialText}`, null);
     });
 
     ui.btnSyncSelectedGroupsAllTrials.addEventListener("click", () => {
@@ -681,7 +757,7 @@
       const groupsText = appState.selectedGroups.size
         ? Array.from(appState.selectedGroups).join(", ")
         : "全部組別";
-      runSync(rows, `${groupsText} / 全部場次`);
+      runSync(rows, `${groupsText} / 全部場次`, null);
     });
 
     ui.btnSyncCustomTrial.addEventListener("click", () => {
@@ -697,7 +773,7 @@
       const groupsText = appState.selectedGroups.size
         ? Array.from(appState.selectedGroups).join(", ")
         : "全部組別";
-      runSync(overridden, `${groupsText} / 指定第 ${targetTrial} 次`);
+      runSync(overridden, `${groupsText} / 指定第 ${targetTrial} 次`, String(targetTrial));
     });
 
     ui.fileInput.addEventListener("change", async (e) => {
@@ -748,48 +824,31 @@
         { group_id: "G03", run_code: "3", station_id: "ST01", duration_sec: 12 },
         { group_id: "G03", run_code: "4", station_id: "ST01", duration_sec: 14 },
         { group_id: "G03", run_code: "5", station_id: "ST01", duration_sec: 11 },
-        { group_id: "G04", run_code: "4", station_id: "ST02", duration_sec: 15 }
+        { group_id: "G04", run_code: "3", station_id: "ST01", duration_sec: 6.12 },
+        { group_id: "G04", run_code: "3", station_id: "ST02", duration_sec: 7.28 },
+        { group_id: "G04", run_code: "3", station_id: "ST03", duration_sec: 6.47 }
       ];
       applyRows(getBridge().normalizeRecords(sample), "多組別與多場次範例資料");
     });
 
     ui.btnAllGroups.addEventListener("click", () => {
+      appState.overrideTrialLabel = null;
       appState.selectedGroups = new Set(appState.rows.map((r) => r.group));
       refreshFilters();
       renderPage();
     });
 
     ui.btnNoGroups.addEventListener("click", () => {
+      appState.overrideTrialLabel = null;
       appState.selectedGroups.clear();
       refreshFilters();
       renderPage();
     });
 
     ui.trialSelect.addEventListener("change", (e) => {
+      appState.overrideTrialLabel = null;
       appState.selectedTrial = e.target.value;
       renderPage();
-    });
-
-    ui.btnCopyJson.addEventListener("click", async () => {
-      try {
-        await navigator.clipboard.writeText(ui.jsonView.textContent);
-        setMsg("已複製 JSON 格式資料。", "ok");
-      } catch {
-        setMsg("複製失敗，請手動選取 JSON 內容複製。", "err");
-      }
-    });
-
-    ui.btnDownloadJson.addEventListener("click", () => {
-      const blob = new Blob(["\uFEFF" + ui.jsonView.textContent], {
-        type: "application/json;charset=utf-8"
-      });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = "ta1_events_selected.json";
-      a.click();
-      URL.revokeObjectURL(url);
-      setMsg("已下載 ta1_events_selected.json。", "ok");
     });
   </script>
 </body>
