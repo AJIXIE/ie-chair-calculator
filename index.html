@@ -4,7 +4,6 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>生產線 Cycle Time 與步驟 3 分析器</title>
-  <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
   <style>
     :root {
       --bg: #f4f6f9;
@@ -20,127 +19,73 @@
       --danger-border: #fecaca;
     }
 
-    * {
-      box-sizing: border-box;
-    }
+    * { box-sizing: border-box; }
 
     body {
       margin: 0;
-      padding: 24px 16px;
+      padding: 20px 14px;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans TC", sans-serif;
       background: var(--bg);
       color: var(--text);
-      line-height: 1.55;
+      line-height: 1.5;
     }
 
-    .wrap {
-      max-width: 1020px;
-      margin: 0 auto;
-    }
-
-    .page-header {
-      margin-bottom: 20px;
-    }
-
-    .page-header h1 {
-      margin: 0 0 6px 0;
-      font-size: 1.5rem;
-      font-weight: 700;
-    }
-
-    .page-header p {
-      margin: 0;
-      color: var(--muted);
-      font-size: 0.92rem;
-    }
+    .wrap { max-width: 980px; margin: 0 auto; }
+    h1 { margin: 0 0 6px 0; font-size: 1.4rem; }
+    .sub { margin: 0 0 18px 0; color: var(--muted); font-size: 0.9rem; }
 
     .panel {
       background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 20px;
-      margin-bottom: 18px;
-      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
-    }
-
-    .panel-title {
-      margin: 0 0 14px 0;
-      padding-bottom: 10px;
-      border-bottom: 1px solid var(--border);
-      font-size: 1.1rem;
-      font-weight: 700;
-    }
-
-    .field-group {
+      border-radius: 10px;
+      padding: 18px;
       margin-bottom: 16px;
     }
 
-    .field-group:last-child {
-      margin-bottom: 0;
+    .panel-title {
+      margin: 0 0 12px 0;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border);
+      font-size: 1.05rem;
     }
 
-    .field-label {
-      display: block;
-      font-weight: 600;
-      font-size: 0.94rem;
-      margin-bottom: 6px;
-    }
+    .field { margin-bottom: 14px; }
+    .field:last-child { margin-bottom: 0; }
+    .label { display: block; font-weight: 600; margin-bottom: 6px; font-size: 0.92rem; }
 
     input[type="file"] {
-      display: block;
       width: 100%;
-      max-width: 440px;
-      padding: 8px 10px;
+      max-width: 420px;
+      padding: 8px;
       background: var(--surface-alt);
       border: 1px dashed #94a3b8;
       border-radius: 8px;
-      font-size: 0.9rem;
     }
 
-    .group-toolbar {
-      display: flex;
-      gap: 8px;
-      margin-bottom: 8px;
-    }
-
+    .toolbar { display: flex; gap: 8px; margin-bottom: 8px; }
     .btn {
-      padding: 5px 11px;
+      padding: 4px 10px;
       font-size: 0.84rem;
       border: 1px solid #cbd5e1;
       border-radius: 6px;
-      background: var(--surface);
-      color: var(--text);
+      background: #fff;
       cursor: pointer;
     }
+    .btn:hover { background: var(--surface-alt); }
 
-    .btn:hover {
-      background: var(--surface-alt);
-    }
-
-    .group-list {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-    }
-
+    .group-list { display: flex; flex-wrap: wrap; gap: 8px; }
     .group-pill {
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      padding: 6px 12px;
+      padding: 5px 11px;
       border: 1px solid #cbd5e1;
       border-radius: 999px;
-      background: var(--surface);
-      font-size: 0.9rem;
+      background: #fff;
+      font-size: 0.88rem;
       cursor: pointer;
       user-select: none;
     }
-
-    .group-pill input {
-      margin: 0;
-      cursor: pointer;
-    }
-
     .group-pill:has(input:checked) {
       background: var(--accent-soft);
       border-color: var(--accent);
@@ -149,93 +94,230 @@
     }
 
     select {
-      min-width: 200px;
-      padding: 7px 12px;
+      min-width: 180px;
+      padding: 6px 10px;
       border: 1px solid #cbd5e1;
-      border-radius: 8px;
-      background: var(--surface);
-      color: var(--text);
-      font-size: 0.92rem;
+      border-radius: 6px;
+      background: #fff;
     }
 
-    .status-note {
-      margin-top: 14px;
-      padding: 9px 12px;
-      border-radius: 8px;
+    .status {
+      margin-top: 12px;
+      padding: 8px 12px;
+      border-radius: 6px;
       background: var(--surface-alt);
       color: var(--muted);
-      font-size: 0.88rem;
+      font-size: 0.86rem;
     }
 
-    .metrics-grid {
+    .kpi-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-      gap: 14px;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 12px;
     }
 
-    .metric-card {
+    .kpi {
       border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 16px;
+      border-radius: 8px;
+      padding: 14px;
       background: var(--surface-alt);
     }
 
-    .metric-name {
-      font-size: 0.88rem;
-      color: var(--muted);
-      margin-bottom: 6px;
-    }
+    .kpi-name { font-size: 0.86rem; color: var(--muted); margin-bottom: 4px; }
+    .kpi-val { font-size: 1.6rem; font-weight: 700; color: var(--accent); }
+    .kpi-note { font-size: 0.8rem; color: var(--muted); margin-top: 4px; }
 
-    .metric-num {
-      font-size: 1.7rem;
-      font-weight: 700;
-      color: var(--accent);
-      margin-bottom: 4px;
-    }
-
-    .metric-desc {
-      font-size: 0.82rem;
-      color: var(--muted);
-    }
-
-    .alert-box {
-      padding: 10px 14px;
+    .alert {
+      padding: 10px 12px;
       border-radius: 8px;
       background: var(--danger-soft);
       border: 1px solid var(--danger-border);
       color: var(--danger);
       font-weight: 600;
-      font-size: 0.92rem;
-      margin-bottom: 14px;
-    }
-
-    .table-box {
-      overflow-x: auto;
-    }
-
-    table {
-      width: 100%;
-      border-collapse: collapse;
+      margin-bottom: 12px;
       font-size: 0.9rem;
     }
 
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
     th, td {
-      padding: 10px 12px;
+      padding: 9px 10px;
       text-align: left;
       border-bottom: 1px solid var(--border);
       white-space: nowrap;
     }
+    th { background: var(--surface-alt); color: #334155; }
+    tr.bn { background: #fff8f8; }
+    .tag-bn {
+      margin-left: 6px;
+      padding: 1px 6px;
+      font-size: 0.75rem;
+      color: var(--danger);
+      background: var(--danger-soft);
+      border: 1px solid var(--danger-border);
+      border-radius: 4px;
+      font-weight: 700;
+    }
+    .bar-bg { width: 110px; height: 9px; background: #e2e8f0; border-radius: 999px; overflow: hidden; }
+    .bar-fill { height: 100%; background: var(--accent); }
+    tr.bn .bar-fill { background: var(--danger); }
+    .empty { text-align: center !important; color: var(--muted); padding: 20px !important; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>生產線 Cycle Time 與【計算步驟 3】分析器</h1>
+    <p class="sub">上傳本機 CSV 檔即可複選組別、篩選場次，並計算整體 Cycle Time 與工作站瓶頸。</p>
 
-    th {
-      background: var(--surface-alt);
-      color: #334155;
-      font-weight: 600;
+    <section class="panel">
+      <h2 class="panel-title">1. 上傳 CSV 與篩選</h2>
+      <div class="field">
+        <label class="label" for="csvInput">選擇 CSV 檔案</label>
+        <input type="file" id="csvInput" accept=".csv" />
+      </div>
+
+      <div id="filterArea" style="display:none;">
+        <div class="field">
+          <span class="label">組別（可複選）</span>
+          <div class="toolbar">
+            <button type="button" class="btn" onclick="setAllGroups(true)">全選</button>
+            <button type="button" class="btn" onclick="setAllGroups(false)">清除</button>
+          </div>
+          <div id="groupBox" class="group-list"></div>
+        </div>
+
+        <div class="field">
+          <label class="label" for="sessionSelect">場次</label>
+          <select id="sessionSelect" onchange="runCalc()"></select>
+        </div>
+      </div>
+
+      <div id="statusMsg" class="status">尚未上傳 CSV 檔案。</div>
+    </section>
+
+    <section class="panel">
+      <h2 class="panel-title">2. 【計算步驟 3】整體生產活動 Cycle Time 與產出分析</h2>
+      <div class="kpi-grid">
+        <div class="kpi">
+          <div class="kpi-name">共產出組數</div>
+          <div class="kpi-val" id="kpiUnits">-</div>
+          <div class="kpi-note" id="kpiUnitsNote">依終點工作站筆數計算</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-name">生產活動總耗時</div>
+          <div class="kpi-val" id="kpiSpan">-</div>
+          <div class="kpi-note" id="kpiSpanNote">首件開工至末件完工</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-name">整體 Cycle Time</div>
+          <div class="kpi-val" id="kpiCT">-</div>
+          <div class="kpi-note" id="kpiCTNote">總耗時 ÷ 總產出組數</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2 class="panel-title">3. 各工作站作業 Cycle Time 與瓶頸站判定</h2>
+      <div id="bnAlert" class="alert" style="display:none;"></div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>工作站</th>
+              <th>加工筆數</th>
+              <th>平均 CT（秒）</th>
+              <th>總工時（秒）</th>
+              <th>平衡閒置（秒）</th>
+              <th>平衡率（%）</th>
+              <th>工時比例</th>
+            </tr>
+          </thead>
+          <tbody id="stBody">
+            <tr><td colspan="7" class="empty">上傳 CSV 後顯示結果</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    let rowsData = [];
+
+    document.getElementById('csvInput').addEventListener('change', (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const text = String(ev.target.result || '').replace(/^\uFEFF/, '');
+        const parsed = parseCSV(text);
+        if (parsed.length === 0) {
+          alert('CSV 沒有有效資料列。');
+          return;
+        }
+        normalizeCSV(parsed, file.name);
+      };
+      reader.readAsText(file, 'utf-8');
+    });
+
+    function parseCSV(text) {
+      const lines = text.split(/\r?\n/).filter((l) => l.trim() !== '');
+      if (lines.length < 2) return [];
+      const delim = lines[0].includes('\t') ? '\t' : ',';
+      const headers = splitLine(lines[0], delim).map((h) => h.trim());
+      const out = [];
+      for (let i = 1; i < lines.length; i++) {
+        const cols = splitLine(lines[i], delim);
+        const obj = {};
+        headers.forEach((h, idx) => {
+          obj[h] = cols[idx] !== undefined ? cols[idx].trim() : '';
+        });
+        out.push(obj);
+      }
+      return out;
     }
 
-    tr.bottleneck-row {
-      background: #fff8f8;
+    function splitLine(line, delim) {
+      const result = [];
+      let cur = '';
+      let inQuotes = false;
+      for (let i = 0; i < line.length; i++) {
+        const ch = line[i];
+        if (ch === '"') {
+          inQuotes = !inQuotes;
+        } else if (ch === delim && !inQuotes) {
+          result.push(cur);
+          cur = '';
+        } else {
+          cur += ch;
+        }
+      }
+      result.push(cur);
+      return result;
     }
 
-    .tag-bottleneck {
-      display: inline-block;
-      margin-left
+    function pickCol(row, names) {
+      const keys = Object.keys(row);
+      for (const n of names) {
+        const found = keys.find((k) => k.trim().toLowerCase() === n.toLowerCase());
+        if (found) return found;
+      }
+      return null;
+    }
+
+    function parseSec(val) {
+      if (!val) return null;
+      const m = String(val).trim().match(/(\d{1,2}):(\d{2})(?::(\d{2}(?:\.\d+)?))?/);
+      if (m) {
+        return parseInt(m[1], 10) * 3600 + parseInt(m[2], 10) * 60 + (m[3] ? parseFloat(m[3]) : 0);
+      }
+      const d = Date.parse(val);
+      return Number.isNaN(d) ? null : d / 1000;
+    }
+
+    function fmtClock(sec) {
+      if (sec === null || Number.isNaN(sec)) return '-';
+      const sDay = Math.floor(((sec % 86400) + 86400) % 86400);
+      const hh = String(Math.floor(sDay / 3600)).padStart(2, '0');
+      const mm = String(Math.floor((sDay % 3600) / 60)).padStart(2, '0');
+      const ss = String(Math.floor(sDay % 60
