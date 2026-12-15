@@ -6,69 +6,44 @@
   <title>生產線 Cycle Time 與【計算步驟 3】分析器</title>
   <style>
     :root {
-      --bg: #f5f7fa;
+      --bg: #f4f6f9;
       --card: #ffffff;
-      --text: #1f2937;
+      --text: #111827;
       --muted: #6b7280;
       --border: #e5e7eb;
       --primary: #2563eb;
       --primary-hover: #1d4ed8;
       --success: #059669;
       --danger: #dc2626;
-      --code-bg: #111827;
-      --code-text: #e5e7eb;
     }
-
     * { box-sizing: border-box; }
-
     body {
       margin: 0;
-      padding: 24px 16px 48px;
+      padding: 20px 14px 48px;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", sans-serif;
       background: var(--bg);
       color: var(--text);
       line-height: 1.5;
     }
-
-    .container {
-      max-width: 1040px;
-      margin: 0 auto;
-    }
-
-    h1 {
-      margin: 0 0 6px;
-      font-size: 1.65rem;
-    }
-
-    .subtitle {
-      margin: 0 0 20px;
-      color: var(--muted);
-      font-size: 0.95rem;
-    }
-
+    .wrap { max-width: 1020px; margin: 0 auto; }
+    h1 { margin: 0 0 4px; font-size: 1.6rem; }
+    .desc { margin: 0 0 18px; color: var(--muted); font-size: 0.92rem; }
     .card {
       background: var(--card);
       border: 1px solid var(--border);
       border-radius: 12px;
-      padding: 20px;
-      margin-bottom: 18px;
-      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+      padding: 18px 20px;
+      margin-bottom: 16px;
     }
-
-    .card h2 {
-      margin: 0 0 14px;
-      font-size: 1.15rem;
-    }
-
-    .row-controls {
+    .card h2 { margin: 0 0 12px; font-size: 1.12rem; }
+    .toolbar {
       display: flex;
       flex-wrap: wrap;
-      gap: 12px;
+      gap: 10px;
       align-items: center;
       margin-bottom: 12px;
     }
-
-    button {
+    button, .file-btn {
       border: 1px solid var(--border);
       background: #fff;
       color: var(--text);
@@ -76,311 +51,195 @@
       border-radius: 8px;
       font-size: 0.9rem;
       cursor: pointer;
-      transition: all 0.15s ease;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
     }
-
-    button:hover:not(:disabled) {
-      background: #f3f4f6;
-    }
-
-    button:disabled {
-      opacity: 0.55;
-      cursor: not-allowed;
-    }
-
-    button.btn-primary {
+    button:hover:not(:disabled), .file-btn:hover { background: #f3f4f6; }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+    .file-btn, .btn-primary {
       background: var(--primary);
       border-color: var(--primary);
       color: #fff;
     }
-
-    button.btn-primary:hover:not(:disabled) {
-      background: var(--primary-hover);
-    }
-
-    button.btn-success {
+    .file-btn:hover, .btn-primary:hover:not(:disabled) { background: var(--primary-hover); }
+    .btn-success {
       background: var(--success);
       border-color: var(--success);
       color: #fff;
     }
-
-    .status-bar {
+    .status {
       padding: 10px 12px;
       border-radius: 8px;
+      font-size: 0.9rem;
       background: #f9fafb;
       border: 1px solid var(--border);
-      font-size: 0.9rem;
       color: var(--muted);
       margin-bottom: 14px;
     }
-
-    .status-bar.ok {
-      color: #065f46;
-      background: #ecfdf5;
-      border-color: #a7f3d0;
-    }
-
-    .status-bar.err {
-      color: #991b1b;
-      background: #fef2f2;
-      border-color: #fecaca;
-    }
-
-    .filter-grid {
+    .status.ok { background: #ecfdf5; border-color: #a7f3d0; color: #065f46; }
+    .status.err { background: #fef2f2; border-color: #fecaca; color: #991b1b; }
+    .grid-2 {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-      gap: 16px;
-      margin-top: 12px;
+      gap: 14px;
     }
-
-    .filter-box {
+    .box {
       border: 1px solid var(--border);
       border-radius: 10px;
       padding: 12px;
       background: #fafafa;
     }
-
-    .filter-header {
+    .box-head {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      margin-bottom: 8px;
       font-weight: 600;
-      font-size: 0.92rem;
+      font-size: 0.9rem;
+      margin-bottom: 8px;
     }
-
-    .mini-actions {
-      display: flex;
-      gap: 6px;
-    }
-
-    .mini-actions button {
-      padding: 3px 8px;
-      font-size: 0.78rem;
-    }
-
-    .checkbox-list {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-    }
-
-    .chip-label {
+    .mini-btns { display: flex; gap: 6px; }
+    .mini-btns button { padding: 3px 8px; font-size: 0.78rem; }
+    .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+    .chip {
       display: inline-flex;
       align-items: center;
       gap: 6px;
       padding: 5px 10px;
-      background: #fff;
-      border: 1px solid var(--border);
       border-radius: 999px;
+      border: 1px solid var(--border);
+      background: #fff;
       font-size: 0.88rem;
       cursor: pointer;
-      user-select: none;
     }
-
-    .chip-label input[type="checkbox"] {
-      margin: 0;
-      accent-color: var(--primary);
-      cursor: pointer;
-    }
-
+    .chip input { margin: 0; accent-color: var(--primary); }
     select {
       padding: 7px 10px;
       border-radius: 8px;
       border: 1px solid var(--border);
       background: #fff;
       font-size: 0.9rem;
-      min-width: 140px;
     }
-
-    details.json-panel {
-      margin-top: 14px;
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 10px 12px;
-      background: #fcfcfd;
-    }
-
-    details.json-panel summary {
-      cursor: pointer;
-      font-weight: 600;
-      font-size: 0.92rem;
-    }
-
-    .json-toolbar {
-      display: flex;
-      gap: 8px;
-      margin: 10px 0 8px;
-    }
-
-    pre.json-output {
-      margin: 0;
+    pre.json-box {
+      margin: 10px 0 0;
       padding: 12px;
-      background: var(--code-bg);
-      color: var(--code-text);
       border-radius: 8px;
+      background: #111827;
+      color: #e5e7eb;
       font-size: 0.82rem;
       max-height: 240px;
       overflow: auto;
-      white-space: pre;
     }
-
-    .summary-grid {
+    .metrics {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-      gap: 14px;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 12px;
     }
-
-    .metric-card {
+    .metric {
       border: 1px solid var(--border);
       border-radius: 10px;
-      padding: 16px;
+      padding: 14px;
       background: #fff;
     }
-
-    .metric-title {
-      font-size: 0.88rem;
-      color: var(--muted);
-      margin-bottom: 6px;
-    }
-
-    .metric-value {
-      font-size: 1.5rem;
-      font-weight: 700;
-      margin-bottom: 4px;
-    }
-
-    .metric-desc {
-      font-size: 0.8rem;
-      color: var(--muted);
-    }
-
-    .table-wrap {
-      overflow-x: auto;
-    }
-
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 0.9rem;
-    }
-
+    .metric-label { font-size: 0.85rem; color: var(--muted); }
+    .metric-val { font-size: 1.45rem; font-weight: 700; margin: 4px 0; }
+    .metric-sub { font-size: 0.78rem; color: var(--muted); }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
     th, td {
-      border-bottom: 1px solid var(--border);
       padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
       text-align: left;
       white-space: nowrap;
     }
-
-    th {
-      background: #f9fafb;
-      font-weight: 600;
-    }
-
-    .empty-cell {
-      text-align: center;
-      color: var(--muted);
-      padding: 24px 12px;
-    }
-
-    .badge-bottleneck {
-      display: inline-block;
+    th { background: #f9fafb; font-weight: 600; }
+    .badge {
+      margin-left: 6px;
       padding: 2px 8px;
       border-radius: 999px;
       background: #fee2e2;
       color: var(--danger);
-      font-size: 0.78rem;
+      font-size: 0.76rem;
       font-weight: 600;
-      margin-left: 6px;
     }
+    .empty { text-align: center; color: var(--muted); padding: 22px; }
   </style>
 </head>
 <body>
-  <div class="container">
+  <div class="wrap">
     <h1>生產線 Cycle Time 與【計算步驟 3】分析器</h1>
-    <p class="subtitle">支援上傳本機 CSV / JSON 檔案、產生 JSON 格式、同步 Supabase 雲端，並可複選多個組別與篩選場次。</p>
+    <p class="desc">支援上傳 CSV / JSON、產生 JSON 格式、多選組別篩選與同步至 Supabase 雲端資料庫。</p>
 
-    <!-- 1. 資料來源與篩選（組別多選） -->
     <section class="card">
-      <h2>1. 資料來源、Supabase 同步與篩選</h2>
+      <h2>1. 上傳資料、Supabase 同步與組別多選</h2>
 
-      <div class="row-controls">
-        <label class="btn-primary" style="padding: 8px 14px; border-radius: 8px; cursor: pointer; display: inline-block;">
-          選擇 CSV / JSON 檔案
-          <input id="fileInput" type="file" accept=".csv,.json" hidden />
+      <div class="toolbar">
+        <label class="file-btn" for="fileInput">
+          上傳 CSV / JSON
+          <input id="fileInput" type="file" accept=".csv,.json,text/csv,application/json" hidden />
         </label>
-
-        <button id="btnLoadCloud" type="button" class="btn-success">從 Supabase 載入</button>
-        <button id="btnSyncCloud" type="button">同步目前資料至 Supabase</button>
-        <button id="btnLoadSample" type="button">載入 G01 / G02 範例測試</button>
+        <button id="btnSyncToSupabase" type="button" class="btn-success">同步至 Supabase</button>
+        <button id="btnLoadFromSupabase" type="button">從 Supabase 載入</button>
+        <button id="btnLoadSample" type="button">載入 G01 / G02 測試資料</button>
       </div>
 
-      <div id="statusBar" class="status-bar">尚未載入資料，請上傳 CSV / JSON 檔案或從 Supabase 載入。</div>
+      <div id="statusBox" class="status">尚未載入資料，請上傳 CSV / JSON、載入測試資料或從 Supabase 讀取。</div>
 
-      <div class="filter-grid">
-        <!-- 組別複選區塊 -->
-        <div class="filter-box">
-          <div class="filter-header">
-            <span>組別篩選（可複選）</span>
-            <div class="mini-actions">
-              <button id="btnSelectAllGroups" type="button">全選</button>
-              <button id="btnClearGroups" type="button">全不選</button>
+      <div class="grid-2">
+        <div class="box">
+          <div class="box-head">
+            <span>組別篩選（可多選）</span>
+            <div class="mini-btns">
+              <button id="btnAllGroups" type="button">全選</button>
+              <button id="btnNoGroups" type="button">全不選</button>
             </div>
           </div>
-          <div id="groupCheckboxContainer" class="checkbox-list">
-            <span style="color: var(--muted); font-size: 0.85rem;">尚無組別資料</span>
+          <div id="groupChips" class="chips">
+            <span style="color: var(--muted); font-size: 0.85rem;">尚無組別</span>
           </div>
         </div>
 
-        <!-- 場次篩選區塊 -->
-        <div class="filter-box">
-          <div class="filter-header">
-            <span>測試場次篩選</span>
+        <div class="box">
+          <div class="box-head">
+            <span>測試場次</span>
           </div>
-          <div class="row-controls" style="margin-bottom: 0;">
-            <label for="trialSelect" style="font-size: 0.88rem;">選擇場次：</label>
-            <select id="trialSelect" disabled>
-              <option value="__ALL__">全部場次</option>
-            </select>
-          </div>
+          <select id="trialSelect" disabled>
+            <option value="__ALL__">全部場次</option>
+          </select>
         </div>
       </div>
 
-      <!-- JSON 格式產生與檢視 -->
-      <details class="json-panel" open>
-        <summary>產生的 JSON 格式資料（目前載入／篩選結果）</summary>
-        <div class="json-toolbar">
+      <div style="margin-top: 14px;">
+        <div class="toolbar" style="margin-bottom: 6px;">
+          <strong style="font-size: 0.92rem;">產生的 JSON 格式（<span id="jsonCount">0</span> 筆）</strong>
           <button id="btnCopyJson" type="button">複製 JSON</button>
-          <button id="btnDownloadJson" type="button">下載 .json 檔</button>
-          <span id="jsonCountLabel" style="font-size: 0.85rem; color: var(--muted); align-self: center;">0 筆</span>
+          <button id="btnDownloadJson" type="button">下載 JSON</button>
         </div>
-        <pre id="jsonOutput" class="json-output">[]</pre>
-      </details>
+        <pre id="jsonView" class="json-box">[]</pre>
+      </div>
     </section>
 
-    <!-- 2. 整體生產活動 Cycle Time 與產出分析 -->
     <section class="card">
       <h2>2. 【計算步驟 3】整體生產活動 Cycle Time 與產出分析</h2>
-      <div class="summary-grid">
-        <div class="metric-card">
-          <div class="metric-title">共產出組數</div>
-          <div id="metricOutputCount" class="metric-value">-</div>
-          <div class="metric-desc">依終點工作站筆數計算</div>
+      <div class="metrics">
+        <div class="metric">
+          <div class="metric-label">共產出組數</div>
+          <div id="outCount" class="metric-val">-</div>
+          <div class="metric-sub">依最後工作站筆數計算</div>
         </div>
-        <div class="metric-card">
-          <div class="metric-title">生產活動總耗時</div>
-          <div id="metricTotalTime" class="metric-value">-</div>
-          <div class="metric-desc">首件開工至末件完工（秒）</div>
+        <div class="metric">
+          <div class="metric-label">生產活動總耗時</div>
+          <div id="outTotalTime" class="metric-val">-</div>
+          <div class="metric-sub">首件開工至末件完工（秒）</div>
         </div>
-        <div class="metric-card">
-          <div class="metric-title">整體 Cycle Time</div>
-          <div id="metricOverallCT" class="metric-value">-</div>
-          <div class="metric-desc">總耗時 ÷ 總產出組數（秒/組）</div>
+        <div class="metric">
+          <div class="metric-label">整體 Cycle Time</div>
+          <div id="outOverallCT" class="metric-val">-</div>
+          <div class="metric-sub">總耗時 ÷ 總產出組數（秒/組）</div>
         </div>
       </div>
     </section>
 
-    <!-- 3. 各工作站作業 Cycle Time 與瓶頸站判定 -->
     <section class="card">
       <h2>3. 各工作站作業 Cycle Time 與瓶頸站判定</h2>
       <div class="table-wrap">
@@ -396,363 +255,306 @@
               <th>工時比例</th>
             </tr>
           </thead>
-          <tbody id="stationTableBody">
-            <tr>
-              <td colspan="7" class="empty-cell">上傳 CSV / JSON 或載入 Supabase 後顯示結果</td>
-            </tr>
+          <tbody id="stationRows">
+            <tr><td colspan="7" class="empty">請先載入 CSV / JSON 或測試資料</td></tr>
           </tbody>
         </table>
       </div>
     </section>
   </div>
 
-  <!-- Supabase JS v2 + data.js -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="./data.js"></script>
-
   <script>
-    const state = {
-      allRows: [],
+    const appState = {
+      rows: [],
       selectedGroups: new Set(),
       selectedTrial: "__ALL__"
     };
 
-    const el = {
+    const ui = {
       fileInput: document.getElementById("fileInput"),
-      btnLoadCloud: document.getElementById("btnLoadCloud"),
-      btnSyncCloud: document.getElementById("btnSyncCloud"),
+      btnSyncToSupabase: document.getElementById("btnSyncToSupabase"),
+      btnLoadFromSupabase: document.getElementById("btnLoadFromSupabase"),
       btnLoadSample: document.getElementById("btnLoadSample"),
-      statusBar: document.getElementById("statusBar"),
-      groupContainer: document.getElementById("groupCheckboxContainer"),
-      btnSelectAllGroups: document.getElementById("btnSelectAllGroups"),
-      btnClearGroups: document.getElementById("btnClearGroups"),
+      statusBox: document.getElementById("statusBox"),
+      groupChips: document.getElementById("groupChips"),
+      btnAllGroups: document.getElementById("btnAllGroups"),
+      btnNoGroups: document.getElementById("btnNoGroups"),
       trialSelect: document.getElementById("trialSelect"),
-      jsonOutput: document.getElementById("jsonOutput"),
-      jsonCountLabel: document.getElementById("jsonCountLabel"),
+      jsonCount: document.getElementById("jsonCount"),
+      jsonView: document.getElementById("jsonView"),
       btnCopyJson: document.getElementById("btnCopyJson"),
       btnDownloadJson: document.getElementById("btnDownloadJson"),
-      metricOutputCount: document.getElementById("metricOutputCount"),
-      metricTotalTime: document.getElementById("metricTotalTime"),
-      metricOverallCT: document.getElementById("metricOverallCT"),
-      stationTableBody: document.getElementById("stationTableBody")
+      outCount: document.getElementById("outCount"),
+      outTotalTime: document.getElementById("outTotalTime"),
+      outOverallCT: document.getElementById("outOverallCT"),
+      stationRows: document.getElementById("stationRows")
     };
 
-    function setStatus(msg, type = "normal") {
-      el.statusBar.textContent = msg;
-      el.statusBar.className = "status-bar" + (type === "ok" ? " ok" : type === "err" ? " err" : "");
+    function setMsg(text, mode = "info") {
+      ui.statusBox.textContent = text;
+      ui.statusBox.className = "status" + (mode === "ok" ? " ok" : mode === "err" ? " err" : "");
     }
 
-    function parseCsvText(csvText) {
-      const lines = csvText
-        .split(/\r?\n/)
-        .map((l) => l.trim())
+    function localNormalize(rawList) {
+      if (window.SupabaseBridge && typeof window.SupabaseBridge.normalizeRecords === "function") {
+        return window.SupabaseBridge.normalizeRecords(rawList);
+      }
+      if (!Array.isArray(rawList)) return [];
+      return rawList
+        .map((item) => {
+          if (!item || typeof item !== "object") return null;
+          const group = String(item.group ?? item.group_id ?? item.組別 ?? item.組 ?? "").trim();
+          const trial = Number(item.trial ?? item.test_no ?? item.round ?? item.場次 ?? 1);
+          const station = String(item.station ?? item.station_id ?? item.工作站 ?? item.站別 ?? "").trim();
+          const cycleTime = Number(item.cycleTime ?? item.cycle_time ?? item.ct ?? item.duration ?? item.加工時間 ?? item.CT);
+          if (!group || !station || Number.isNaN(cycleTime) || cycleTime < 0) return null;
+          return { group, trial: Number.isNaN(trial) ? 1 : trial, station, cycleTime };
+        })
         .filter(Boolean);
+    }
 
+    function parseCSV(text) {
+      const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
       if (lines.length < 2) return [];
 
-      const splitRow = (line) => {
-        const result = [];
+      const splitLine = (line) => {
+        const out = [];
         let cur = "";
-        let inQuotes = false;
+        let quoted = false;
         for (let i = 0; i < line.length; i++) {
           const ch = line[i];
-          if (ch === '"') {
-            inQuotes = !inQuotes;
-          } else if (ch === "," && !inQuotes) {
-            result.push(cur.trim());
+          if (ch === '"') quoted = !quoted;
+          else if (ch === "," && !quoted) {
+            out.push(cur.trim());
             cur = "";
-          } else {
-            cur += ch;
-          }
+          } else cur += ch;
         }
-        result.push(cur.trim());
-        return result;
+        out.push(cur.trim());
+        return out;
       };
 
-      const headers = splitRow(lines[0]);
+      const headers = splitLine(lines[0]);
       return lines.slice(1).map((line) => {
-        const cols = splitRow(line);
+        const vals = splitLine(line);
         const obj = {};
-        headers.forEach((h, idx) => {
-          obj[h] = cols[idx] ?? "";
-        });
+        headers.forEach((h, idx) => { obj[h] = vals[idx] ?? ""; });
         return obj;
       });
     }
 
-    function getFilteredRows() {
-      return state.allRows.filter((row) => {
-        const groupMatch =
-          state.selectedGroups.size === 0
-            ? false
-            : state.selectedGroups.has(row.group);
-        const trialMatch =
-          state.selectedTrial === "__ALL__" ||
-          String(row.trial) === String(state.selectedTrial);
-        return groupMatch && trialMatch;
+    function getActiveRows() {
+      return appState.rows.filter((r) => {
+        const gOk = appState.selectedGroups.size > 0 && appState.selectedGroups.has(r.group);
+        const tOk = appState.selectedTrial === "__ALL__" || String(r.trial) === String(appState.selectedTrial);
+        return gOk && tOk;
       });
     }
 
-    function rebuildFilterControls() {
-      const groups = Array.from(new Set(state.allRows.map((r) => r.group))).sort();
-      const trials = Array.from(new Set(state.allRows.map((r) => r.trial))).sort((a, b) => a - b);
+    function refreshFilters() {
+      const groups = Array.from(new Set(appState.rows.map((r) => r.group))).sort();
+      const trials = Array.from(new Set(appState.rows.map((r) => r.trial))).sort((a, b) => a - b);
 
-      // 預設全選所有組別（保留仍存在的勾選）
-      if (state.selectedGroups.size === 0) {
-        groups.forEach((g) => state.selectedGroups.add(g));
+      if (appState.selectedGroups.size === 0) {
+        groups.forEach((g) => appState.selectedGroups.add(g));
       } else {
-        const validSet = new Set(groups);
-        state.selectedGroups.forEach((g) => {
-          if (!validSet.has(g)) state.selectedGroups.delete(g);
-        });
+        const valid = new Set(groups);
+        appState.selectedGroups.forEach((g) => { if (!valid.has(g)) appState.selectedGroups.delete(g); });
       }
 
+      ui.groupChips.innerHTML = "";
       if (groups.length === 0) {
-        el.groupContainer.innerHTML = `<span style="color: var(--muted); font-size: 0.85rem;">尚無組別資料</span>`;
+        ui.groupChips.innerHTML = `<span style="color: var(--muted); font-size: 0.85rem;">尚無組別</span>`;
       } else {
-        el.groupContainer.innerHTML = "";
-        groups.forEach((group) => {
-          const label = document.createElement("label");
-          label.className = "chip-label";
-
-          const checkbox = document.createElement("input");
-          checkbox.type = "checkbox";
-          checkbox.value = group;
-          checkbox.checked = state.selectedGroups.has(group);
-
-          checkbox.addEventListener("change", () => {
-            if (checkbox.checked) {
-              state.selectedGroups.add(group);
-            } else {
-              state.selectedGroups.delete(group);
-            }
-            renderAll();
+        groups.forEach((g) => {
+          const lbl = document.createElement("label");
+          lbl.className = "chip";
+          const cb = document.createElement("input");
+          cb.type = "checkbox";
+          cb.checked = appState.selectedGroups.has(g);
+          cb.addEventListener("change", () => {
+            if (cb.checked) appState.selectedGroups.add(g);
+            else appState.selectedGroups.delete(g);
+            renderPage();
           });
-
-          const text = document.createElement("span");
-          text.textContent = group;
-
-          label.appendChild(checkbox);
-          label.appendChild(text);
-          el.groupContainer.appendChild(label);
+          const sp = document.createElement("span");
+          sp.textContent = g;
+          lbl.appendChild(cb);
+          lbl.appendChild(sp);
+          ui.groupChips.appendChild(lbl);
         });
       }
 
-      // 場次下拉選單
-      const prevTrial = state.selectedTrial;
-      el.trialSelect.innerHTML = `<option value="__ALL__">全部場次</option>`;
+      const prevTrial = appState.selectedTrial;
+      ui.trialSelect.innerHTML = `<option value="__ALL__">全部場次</option>`;
       trials.forEach((t) => {
         const opt = document.createElement("option");
         opt.value = String(t);
         opt.textContent = `第 ${t} 次`;
-        el.trialSelect.appendChild(opt);
+        ui.trialSelect.appendChild(opt);
       });
-      el.trialSelect.disabled = trials.length === 0;
+      ui.trialSelect.disabled = trials.length === 0;
       if (trials.map(String).includes(String(prevTrial))) {
-        el.trialSelect.value = String(prevTrial);
+        ui.trialSelect.value = String(prevTrial);
       } else {
-        state.selectedTrial = "__ALL__";
-        el.trialSelect.value = "__ALL__";
+        appState.selectedTrial = "__ALL__";
+        ui.trialSelect.value = "__ALL__";
       }
     }
 
-    function computeStep3(rows) {
-      if (!rows || rows.length === 0) {
-        return {
-          outputCount: 0,
-          totalTime: 0,
-          overallCT: 0,
-          stations: []
-        };
-      }
+    function calcStep3(rows) {
+      if (!rows.length) return { count: 0, totalTime: 0, overallCT: 0, stations: [] };
 
-      // 依工作站彙整
-      const stationMap = new Map();
+      const map = new Map();
       rows.forEach((r) => {
-        if (!stationMap.has(r.station)) {
-          stationMap.set(r.station, []);
-        }
-        stationMap.get(r.station).push(r.cycleTime);
+        if (!map.has(r.station)) map.set(r.station, []);
+        map.get(r.station).push(r.cycleTime);
       });
 
-      const stationNames = Array.from(stationMap.keys());
-      const lastStationName = stationNames[stationNames.length - 1];
-      const lastStationList = stationMap.get(lastStationName) ?? [];
-      const outputCount = lastStationList.length;
+      const names = Array.from(map.keys());
+      const lastList = map.get(names[names.length - 1]) ?? [];
+      const count = lastList.length;
 
-      const stationStats = stationNames.map((name) => {
-        const list = stationMap.get(name);
-        const count = list.length;
-        const totalWorkTime = list.reduce((sum, v) => sum + v, 0);
-        const avgCT = count > 0 ? totalWorkTime / count : 0;
-        return { name, count, avgCT, totalWorkTime };
+      const base = names.map((name) => {
+        const arr = map.get(name);
+        const n = arr.length;
+        const sum = arr.reduce((a, b) => a + b, 0);
+        return { name, n, avg: n ? sum / n : 0, sum };
       });
 
-      const bottleneckCT = Math.max(...stationStats.map((s) => s.avgCT), 0);
-      const sumAllWorkTime = stationStats.reduce((sum, s) => sum + s.totalWorkTime, 0);
+      const maxAvg = Math.max(...base.map((s) => s.avg), 0);
+      const totalAllSum = base.reduce((a, b) => a + b.sum, 0);
+      const leadIn = base.reduce((a, b) => a + b.avg, 0);
+      const totalTime = count > 1 ? leadIn + (count - 1) * maxAvg : Math.max(...base.map((s) => s.sum), 0);
+      const overallCT = count > 0 ? totalTime / count : 0;
 
-      // 首件開工至末件完工估算：首件經過各站平均 CT 加上後續產出組數 × 瓶頸 CT（若單一筆數則依總工時）
-      const leadInTime = stationStats.reduce((sum, s) => sum + s.avgCT, 0);
-      const totalTime =
-        outputCount > 1
-          ? leadInTime + (outputCount - 1) * bottleneckCT
-          : Math.max(...stationStats.map((s) => s.totalWorkTime), 0);
+      const stations = base.map((s) => ({
+        ...s,
+        idle: Math.max(0, (maxAvg - s.avg) * s.n),
+        eff: maxAvg > 0 ? (s.avg / maxAvg) * 100 : 0,
+        share: totalAllSum > 0 ? (s.sum / totalAllSum) * 100 : 0,
+        bottleneck: maxAvg > 0 && Math.abs(s.avg - maxAvg) < 1e-9
+      }));
 
-      const overallCT = outputCount > 0 ? totalTime / outputCount : 0;
-
-      const stations = stationStats.map((s) => {
-        const balancedIdle = Math.max(0, (bottleneckCT - s.avgCT) * s.count);
-        const balanceRate = bottleneckCT > 0 ? (s.avgCT / bottleneckCT) * 100 : 0;
-        const workShare = sumAllWorkTime > 0 ? (s.totalWorkTime / sumAllWorkTime) * 100 : 0;
-        const isBottleneck = bottleneckCT > 0 && Math.abs(s.avgCT - bottleneckCT) < 1e-9;
-
-        return {
-          ...s,
-          balancedIdle,
-          balanceRate,
-          workShare,
-          isBottleneck
-        };
-      });
-
-      return {
-        outputCount,
-        totalTime,
-        overallCT,
-        stations
-      };
+      return { count, totalTime, overallCT, stations };
     }
 
-    function renderAll() {
-      const filtered = getFilteredRows();
-
-      // 產生 JSON 格式（去除 raw 避免冗長）
-      const cleanJson = filtered.map(({ group, trial, station, cycleTime }) => ({
-        group,
-        trial,
-        station,
-        cycleTime
+    function renderPage() {
+      const active = getActiveRows();
+      const jsonReady = active.map(({ group, trial, station, cycleTime }) => ({
+        group, trial, station, cycleTime
       }));
-      el.jsonOutput.textContent = JSON.stringify(cleanJson, null, 2);
-      el.jsonCountLabel.textContent = `${cleanJson.length} 筆`;
+      ui.jsonView.textContent = JSON.stringify(jsonReady, null, 2);
+      ui.jsonCount.textContent = String(jsonReady.length);
 
-      // 計算與渲染步驟 2 / 步驟 3
-      const result = computeStep3(filtered);
-
-      if (filtered.length === 0) {
-        el.metricOutputCount.textContent = "-";
-        el.metricTotalTime.textContent = "-";
-        el.metricOverallCT.textContent = "-";
-        el.stationTableBody.innerHTML = `
-          <tr>
-            <td colspan="7" class="empty-cell">目前勾選的組別或場次沒有資料</td>
-          </tr>
-        `;
+      const res = calcStep3(active);
+      if (!active.length) {
+        ui.outCount.textContent = "-";
+        ui.outTotalTime.textContent = "-";
+        ui.outOverallCT.textContent = "-";
+        ui.stationRows.innerHTML = `<tr><td colspan="7" class="empty">目前勾選條件無資料</td></tr>`;
         return;
       }
 
-      el.metricOutputCount.textContent = `${result.outputCount}`;
-      el.metricTotalTime.textContent = `${result.totalTime.toFixed(1)}`;
-      el.metricOverallCT.textContent = `${result.overallCT.toFixed(2)}`;
+      ui.outCount.textContent = String(res.count);
+      ui.outTotalTime.textContent = res.totalTime.toFixed(1);
+      ui.outOverallCT.textContent = res.overallCT.toFixed(2);
 
-      el.stationTableBody.innerHTML = result.stations
-        .map(
-          (st) => `
+      ui.stationRows.innerHTML = res.stations
+        .map((s) => `
           <tr>
-            <td>
-              ${st.name}
-              ${st.isBottleneck ? `<span class="badge-bottleneck">瓶頸站</span>` : ""}
-            </td>
-            <td>${st.count}</td>
-            <td>${st.avgCT.toFixed(2)}</td>
-            <td>${st.totalWorkTime.toFixed(1)}</td>
-            <td>${st.balancedIdle.toFixed(1)}</td>
-            <td>${st.balanceRate.toFixed(1)}%</td>
-            <td>${st.workShare.toFixed(1)}%</td>
+            <td>${s.name}${s.bottleneck ? `<span class="badge">瓶頸站</span>` : ""}</td>
+            <td>${s.n}</td>
+            <td>${s.avg.toFixed(2)}</td>
+            <td>${s.sum.toFixed(1)}</td>
+            <td>${s.idle.toFixed(1)}</td>
+            <td>${s.eff.toFixed(1)}%</td>
+            <td>${s.share.toFixed(1)}%</td>
           </tr>
-        `
-        )
+        `)
         .join("");
     }
 
-    function loadNormalizedRows(rows, sourceLabel) {
-      if (!rows || rows.length === 0) {
-        setStatus(`${sourceLabel} 中沒有可用的工作站與加工時間資料。`, "err");
+    function applyRows(rows, sourceName) {
+      if (!rows.length) {
+        setMsg(`「${sourceName}」中沒有有效的工作站與加工時間資料。`, "err");
         return;
       }
-      state.allRows = rows;
-      state.selectedGroups.clear();
-      state.selectedTrial = "__ALL__";
-      rebuildFilterControls();
-      renderAll();
-      setStatus(`已從「${sourceLabel}」載入 ${rows.length} 筆有效資料。`, "ok");
+      appState.rows = rows;
+      appState.selectedGroups.clear();
+      appState.selectedTrial = "__ALL__";
+      refreshFilters();
+      renderPage();
+      setMsg(`已從「${sourceName}」載入 ${rows.length} 筆資料。`, "ok");
     }
 
-    // 事件綁定
-    el.fileInput.addEventListener("change", async (e) => {
+    ui.fileInput.addEventListener("change", async (e) => {
       const file = e.target.files?.[0];
       if (!file) return;
-
       try {
         const text = await file.text();
-        let rawList = [];
-
-        if (file.name.toLowerCase().endsWith(".json")) {
+        const lower = file.name.toLowerCase();
+        let raw = [];
+        if (lower.endsWith(".json")) {
           const parsed = JSON.parse(text);
-          rawList = Array.isArray(parsed) ? parsed : (parsed.data ?? parsed.records ?? []);
-        } else if (file.name.toLowerCase().endsWith(".csv")) {
-          rawList = parseCsvText(text);
+          raw = Array.isArray(parsed) ? parsed : (parsed.data ?? parsed.records ?? []);
+        } else if (lower.endsWith(".csv")) {
+          raw = parseCSV(text);
         } else {
           throw new Error("僅支援 .csv 或 .json 檔案");
         }
-
-        const normalized = window.SupabaseBridge.normalizeRecords(rawList);
-        loadNormalizedRows(normalized, file.name);
+        applyRows(localNormalize(raw), file.name);
       } catch (err) {
-        setStatus(`檔案解析失敗：${err.message}`, "err");
+        setMsg(`檔案解析失敗：${err.message}`, "err");
       } finally {
         e.target.value = "";
       }
     });
 
-    el.btnLoadCloud.addEventListener("click", async () => {
-      el.btnLoadCloud.disabled = true;
-      setStatus("正在從 Supabase 雲端讀取資料...", "normal");
+    ui.btnSyncToSupabase.addEventListener("click", async () => {
+      const toSync = getActiveRows().length > 0 ? getActiveRows() : appState.rows;
+      if (!window.SupabaseBridge || typeof window.SupabaseBridge.syncToSupabase !== "function") {
+        setMsg("找不到 SupabaseBridge，請確認 data.js 已正確載入且無語法錯誤。", "err");
+        return;
+      }
+      ui.btnSyncToSupabase.disabled = true;
+      setMsg(`正在同步 ${toSync.length} 筆資料至 Supabase...`);
       try {
-        const cloudRaw = await window.SupabaseBridge.fetchFromSupabase();
-        const normalized = window.SupabaseBridge.normalizeRecords(cloudRaw);
-        loadNormalizedRows(normalized, "Supabase 雲端資料庫");
+        await window.SupabaseBridge.syncToSupabase(toSync);
+        setMsg(`已成功同步 ${toSync.length} 筆資料至 Supabase 雲端。`, "ok");
       } catch (err) {
-        setStatus(err.message, "err");
+        setMsg(err.message, "err");
       } finally {
-        el.btnLoadCloud.disabled = false;
+        ui.btnSyncToSupabase.disabled = false;
       }
     });
 
-    el.btnSyncCloud.addEventListener("click", async () => {
-      const targetRows = getFilteredRows().length > 0 ? getFilteredRows() : state.allRows;
-      el.btnSyncCloud.disabled = true;
-      setStatus(`正在同步 ${targetRows.length} 筆資料至 Supabase...`, "normal");
+    ui.btnLoadFromSupabase.addEventListener("click", async () => {
+      if (!window.SupabaseBridge || typeof window.SupabaseBridge.fetchFromSupabase !== "function") {
+        setMsg("找不到 SupabaseBridge，請確認 data.js 已正確載入且無語法錯誤。", "err");
+        return;
+      }
+      ui.btnLoadFromSupabase.disabled = true;
+      setMsg("正在從 Supabase 讀取資料...");
       try {
-        await window.SupabaseBridge.syncToSupabase(targetRows);
-        setStatus(`已成功同步 ${targetRows.length} 筆資料至 Supabase 雲端。`, "ok");
+        const cloudRows = await window.SupabaseBridge.fetchFromSupabase();
+        applyRows(localNormalize(cloudRows), "Supabase 雲端資料庫");
       } catch (err) {
-        setStatus(err.message, "err");
+        setMsg(err.message, "err");
       } finally {
-        el.btnSyncCloud.disabled = false;
+        ui.btnLoadFromSupabase.disabled = false;
       }
     });
 
-    el.btnLoadSample.addEventListener("click", () => {
-      const sampleRaw = [
-        // G01 第 3 次測試（ST1=ST2=ST3=10）
+    ui.btnLoadSample.addEventListener("click", () => {
+      const sample = [
         { group: "G01", trial: 3, station: "ST1", cycleTime: 10 },
         { group: "G01", trial: 3, station: "ST2", cycleTime: 10 },
         { group: "G01", trial: 3, station: "ST3", cycleTime: 10 },
         { group: "G01", trial: 3, station: "ST1", cycleTime: 10 },
         { group: "G01", trial: 3, station: "ST2", cycleTime: 10 },
         { group: "G01", trial: 3, station: "ST3", cycleTime: 10 },
-        // G02 第 3 次測試（ST1=10, ST2=20, ST3=10）
         { group: "G02", trial: 3, station: "ST1", cycleTime: 10 },
         { group: "G02", trial: 3, station: "ST2", cycleTime: 20 },
         { group: "G02", trial: 3, station: "ST3", cycleTime: 10 },
@@ -760,46 +562,46 @@
         { group: "G02", trial: 3, station: "ST2", cycleTime: 20 },
         { group: "G02", trial: 3, station: "ST3", cycleTime: 10 }
       ];
-      const normalized = window.SupabaseBridge.normalizeRecords(sampleRaw);
-      loadNormalizedRows(normalized, "G01 / G02 範例測試");
+      applyRows(localNormalize(sample), "G01 / G02 範例測試");
     });
 
-    el.btnSelectAllGroups.addEventListener("click", () => {
-      const groups = Array.from(new Set(state.allRows.map((r) => r.group)));
-      state.selectedGroups = new Set(groups);
-      rebuildFilterControls();
-      renderAll();
+    ui.btnAllGroups.addEventListener("click", () => {
+      appState.selectedGroups = new Set(appState.rows.map((r) => r.group));
+      refreshFilters();
+      renderPage();
     });
 
-    el.btnClearGroups.addEventListener("click", () => {
-      state.selectedGroups.clear();
-      rebuildFilterControls();
-      renderAll();
+    ui.btnNoGroups.addEventListener("click", () => {
+      appState.selectedGroups.clear();
+      refreshFilters();
+      renderPage();
     });
 
-    el.trialSelect.addEventListener("change", (e) => {
-      state.selectedTrial = e.target.value;
-      renderAll();
+    ui.trialSelect.addEventListener("change", (e) => {
+      appState.selectedTrial = e.target.value;
+      renderPage();
     });
 
-    el.btnCopyJson.addEventListener("click", async () => {
+    ui.btnCopyJson.addEventListener("click", async () => {
       try {
-        await navigator.clipboard.writeText(el.jsonOutput.textContent);
-        setStatus("已將產生的 JSON 複製到剪貼簿。", "ok");
+        await navigator.clipboard.writeText(ui.jsonView.textContent);
+        setMsg("已複製 JSON 格式資料。", "ok");
       } catch {
-        setStatus("無法自動複製，請手動選取 JSON 區塊複製。", "err");
+        setMsg("複製失敗，請手動選取 JSON 內容複製。", "err");
       }
     });
 
-    el.btnDownloadJson.addEventListener("click", () => {
-      const blob = new Blob([el.jsonOutput.textContent], { type: "application/json" });
+    ui.btnDownloadJson.addEventListener("click", () => {
+      const blob = new Blob(["\uFEFF" + ui.jsonView.textContent], {
+        type: "application/json;charset=utf-8"
+      });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = "production_data.json";
+      a.download = "production_records.json";
       a.click();
       URL.revokeObjectURL(url);
-      setStatus("已下載 production_data.json。", "ok");
+      setMsg("已下載 production_records.json。", "ok");
     });
   </script>
 </body>
