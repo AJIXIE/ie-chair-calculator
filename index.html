@@ -168,7 +168,7 @@
 <body>
   <div class="wrap">
     <h1>生產線 Cycle Time 與【計算步驟 3】分析器</h1>
-    <p class="desc">支援上傳 CSV / JSON / Excel、產生 JSON 格式、多選組別篩選與同步至 Supabase 雲端資料庫。</p>
+    <p class="desc">支援上傳 CSV / JSON / Excel、產生 JSON 格式、多選組別篩選與一次同步所有場次至 Supabase。</p>
 
     <section class="card">
       <h2>1. 上傳資料、Supabase 同步與組別多選</h2>
@@ -183,9 +183,9 @@
             hidden
           />
         </label>
-        <button id="btnSyncToSupabase" type="button" class="btn-success">同步至 Supabase</button>
+        <button id="btnSyncToSupabase" type="button" class="btn-success">同步所有場次至 Supabase</button>
         <button id="btnLoadFromSupabase" type="button">從 Supabase 載入</button>
-        <button id="btnLoadSample" type="button">載入 G01 / G02 測試資料</button>
+        <button id="btnLoadSample" type="button">載入測試資料</button>
       </div>
 
       <div id="statusBox" class="status">尚未載入資料，請上傳 CSV / JSON / Excel、載入測試資料或從 Supabase 讀取。</div>
@@ -206,7 +206,7 @@
 
         <div class="box">
           <div class="box-head">
-            <span>測試場次</span>
+            <span>測試場次（檢視用；同步時會同步全部場次）</span>
           </div>
           <select id="trialSelect" disabled>
             <option value="__ALL__">全部場次</option>
@@ -313,6 +313,22 @@
         .filter(Boolean);
     }
 
+    async function fallbackInsert(tableName, payload) {
+      const res = await fetch(`${FALLBACK_REST_URL}${encodeURIComponent(tableName)}`, {
+        method: "POST",
+        headers: {
+          apikey: FALLBACK_KEY,
+          Authorization: `Bearer ${FALLBACK_KEY}`,
+          "Content-Type": "application/json",
+          Prefer: "return=representation"
+        },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data?.message || `同步失敗 (${res.status})`);
+      return data;
+    }
+
     function getBridge() {
       if (window.SupabaseBridge) return window.SupabaseBridge;
       return {
@@ -341,19 +357,15 @@
             finish_time: nowIso,
             status: "completed"
           }));
-          const res = await fetch(`${FALLBACK_REST_URL}${encodeURIComponent(tableName)}`, {
-            method: "POST",
-            headers: {
-              apikey: FALLBACK_KEY,
-              Authorization: `Bearer ${FALLBACK_KEY}`,
-              "Content-Type": "application/json",
-              Prefer: "return=representation"
-            },
-            body: JSON.stringify(payload)
-          });
-          const data = await res.json();
-          if (!res.ok) throw new Error(data?.message || `同步失敗 (${res.status})`);
-          return data;
+          try {
+            return await fallbackInsert(tableName, payload);
+          } catch (err) {
+            if (String(err.message || "").includes("run_code")) {
+              const slim = payload.map(({ run_code, ...rest }) => rest);
+              return await fallbackInsert(tableName, slim);
+            }
+            throw err;
+          }
         }
       };
     }
@@ -433,6 +445,7 @@
       return rows;
     }
 
+    // 檢視用：套用組別多選與測試場次篩選
     function getActiveRows() {
       return appState.rows.filter((r) => {
         const gOk = appState.selectedGroups.size > 0 && appState.selectedGroups.has(r.group);
@@ -443,13 +456,21 @@
       });
     }
 
+    // 同步用：同步所有場次（若有勾選組別，同步所選組別的全部場次；若未勾選組別，同步全部資料的全部場次）
+    function getAllTrialsRowsToSync() {
+      if (appState.selectedGroups.size > 0) {
+        return appState.rows.filter((r) => appState.selectedGroups.has(r.group));
+      }
+      return appState.rows.slice();
+    }
+
     function refreshFilters() {
       const groups = Array.from(new Set(appState.rows.map((r) => r.group))).sort();
       const trials = Array.from(new Set(appState.rows.map((r) => r.trial))).sort((a, b) =>
         String(a).localeCompare(String(b), undefined, { numeric: true })
       );
 
-      if (appState.selectedGroups.size === 0) {
+      if (appState.selectedGroups.size === 0 && groups.length > 0) {
         groups.forEach((g) => appState.selectedGroups.add(g));
       } else {
         const valid = new Set(groups);
@@ -587,7 +608,8 @@
       appState.selectedTrial = "__ALL__";
       refreshFilters();
       renderPage();
-      setMsg(`已從「${sourceName}」載入 ${rows.length} 筆資料。`, "ok");
+      const trials = Array.from(new Set(rows.map((r) => r.trial))).join(", ");
+      setMsg(`已從「${sourceName}」載入 ${rows.length} 筆資料（場次：${trials || "無"}）。`, "ok");
     }
 
     ui.fileInput.addEventListener("change", async (e) => {
@@ -620,13 +642,14 @@
     });
 
     ui.btnSyncToSupabase.addEventListener("click", async () => {
-      const toSync = getActiveRows().length > 0 ? getActiveRows() : appState.rows;
+      const toSync = getAllTrialsRowsToSync();
       const bridge = getBridge();
       ui.btnSyncToSupabase.disabled = true;
-      setMsg(`正在同步 ${toSync.length} 筆資料至 Supabase (event)...`);
+      const trialsList = Array.from(new Set(toSync.map((r) => r.trial))).join(", ");
+      setMsg(`正在同步所有場次（${trialsList || "全部"}，共 ${toSync.length} 筆）至 Supabase (event)...`);
       try {
         await bridge.syncToSupabase(toSync, "event");
-        setMsg(`已成功同步 ${toSync.length} 筆資料至 Supabase (event)。`, "ok");
+        setMsg(`已成功同步所有場次共 ${toSync.length} 筆資料至 Supabase (event)。`, "ok");
       } catch (err) {
         setMsg(err.message, "err");
       } finally {
@@ -637,7 +660,7 @@
     ui.btnLoadFromSupabase.addEventListener("click", async () => {
       const bridge = getBridge();
       ui.btnLoadFromSupabase.disabled = true;
-      setMsg("正在從 Supabase (event) 讀取資料...");
+      setMsg("正在從 Supabase (event) 讀取所有場次資料...");
       try {
         const cloudRaw = await bridge.fetchFromSupabase("event");
         applyRows(bridge.normalizeRecords(cloudRaw), "Supabase (event)");
@@ -653,17 +676,13 @@
         { group_id: "G01", run_code: "3", station_id: "ST1", duration_sec: 10 },
         { group_id: "G01", run_code: "3", station_id: "ST2", duration_sec: 10 },
         { group_id: "G01", run_code: "3", station_id: "ST3", duration_sec: 10 },
-        { group_id: "G01", run_code: "3", station_id: "ST1", duration_sec: 10 },
-        { group_id: "G01", run_code: "3", station_id: "ST2", duration_sec: 10 },
-        { group_id: "G01", run_code: "3", station_id: "ST3", duration_sec: 10 },
         { group_id: "G02", run_code: "3", station_id: "ST1", duration_sec: 10 },
         { group_id: "G02", run_code: "3", station_id: "ST2", duration_sec: 20 },
         { group_id: "G02", run_code: "3", station_id: "ST3", duration_sec: 10 },
-        { group_id: "G02", run_code: "3", station_id: "ST1", duration_sec: 10 },
-        { group_id: "G02", run_code: "3", station_id: "ST2", duration_sec: 20 },
-        { group_id: "G02", run_code: "3", station_id: "ST3", duration_sec: 10 }
+        { group_id: "G04", run_code: "3", station_id: "ST01", duration_sec: 5.71 },
+        { group_id: "G04", run_code: "4", station_id: "ST01", duration_sec: 6.12 }
       ];
-      applyRows(getBridge().normalizeRecords(sample), "G01 / G02 範例測試");
+      applyRows(getBridge().normalizeRecords(sample), "多場次範例測試");
     });
 
     ui.btnAllGroups.addEventListener("click", () => {
@@ -699,10 +718,10 @@
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = "ta1_events.json";
+      a.download = "ta1_events_all_trials.json";
       a.click();
       URL.revokeObjectURL(url);
-      setMsg("已下載 ta1_events.json。", "ok");
+      setMsg("已下載 ta1_events_all_trials.json。", "ok");
     });
   </script>
 </body>
