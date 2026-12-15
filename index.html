@@ -168,22 +168,27 @@
 <body>
   <div class="wrap">
     <h1>生產線 Cycle Time 與【計算步驟 3】分析器</h1>
-    <p class="desc">支援上傳 CSV / JSON、產生 JSON 格式、多選組別篩選與同步至 Supabase 雲端資料庫。</p>
+    <p class="desc">支援上傳 CSV / JSON / Excel、產生 JSON 格式、多選組別篩選與同步至 Supabase 雲端資料庫。</p>
 
     <section class="card">
       <h2>1. 上傳資料、Supabase 同步與組別多選</h2>
 
       <div class="toolbar">
         <label class="file-btn" for="fileInput">
-          上傳 CSV / JSON
-          <input id="fileInput" type="file" accept=".csv,.json,text/csv,application/json" hidden />
+          上傳 CSV / JSON / Excel
+          <input
+            id="fileInput"
+            type="file"
+            accept=".csv,.json,.xlsx,.xls,text/csv,application/json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
+            hidden
+          />
         </label>
         <button id="btnSyncToSupabase" type="button" class="btn-success">同步至 Supabase</button>
         <button id="btnLoadFromSupabase" type="button">從 Supabase 載入</button>
         <button id="btnLoadSample" type="button">載入 G01 / G02 測試資料</button>
       </div>
 
-      <div id="statusBox" class="status">尚未載入資料，請上傳 CSV / JSON、載入測試資料或從 Supabase 讀取。</div>
+      <div id="statusBox" class="status">尚未載入資料，請上傳 CSV / JSON / Excel、載入測試資料或從 Supabase 讀取。</div>
 
       <div class="grid-2">
         <div class="box">
@@ -256,17 +261,17 @@
             </tr>
           </thead>
           <tbody id="stationRows">
-            <tr><td colspan="7" class="empty">請先載入 CSV / JSON 或測試資料</td></tr>
+            <tr><td colspan="7" class="empty">請先載入 CSV / JSON / Excel 或測試資料</td></tr>
           </tbody>
         </table>
       </div>
     </section>
   </div>
 
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="./data.js"></script>
   <script>
-    const FALLBACK_PROJECT_URL = "https://dnbngzuwaltmkalfyydk.supabase.co";
     const FALLBACK_REST_URL = "https://dnbngzuwaltmkalfyydk.supabase.co/rest/v1/";
     const FALLBACK_KEY = "sb_publishable_DeHuWKMzk_smJiNPn4XJfw_-q0MiP-s";
 
@@ -275,12 +280,32 @@
       return rawList
         .map((item) => {
           if (!item || typeof item !== "object") return null;
-          const group = String(item.group ?? item.group_id ?? item.base_group_id ?? item.組別 ?? item.組 ?? "").trim();
-          const trialRaw = item.trial ?? item.run_code ?? item.test_no ?? item.round ?? item.場次 ?? 3;
+          const group = String(
+            item.group ?? item.group_id ?? item.base_group_id ?? item.組別 ?? item.組 ?? ""
+          ).trim();
+          const trialRaw =
+            item.trial ?? item.run_code ?? item.test_no ?? item.round ?? item.場次 ?? 3;
           const trialNum = Number(String(trialRaw).replace(/[^\d.-]/g, ""));
-          const trial = Number.isNaN(trialNum) || trialNum === 0 ? String(trialRaw).trim() || 3 : trialNum;
-          const station = String(item.station ?? item.station_id ?? item.station_name ?? item.工作站 ?? item.站別 ?? "").trim();
-          const ctRaw = item.cycleTime ?? item.duration_sec ?? item.cycle_time ?? item.ct ?? item.duration ?? item.加工時間 ?? item.CT;
+          const trial =
+            Number.isNaN(trialNum) || trialNum === 0
+              ? String(trialRaw).trim() || 3
+              : trialNum;
+          const station = String(
+            item.station ??
+              item.station_id ??
+              item.station_name ??
+              item.工作站 ??
+              item.站別 ??
+              ""
+          ).trim();
+          const ctRaw =
+            item.cycleTime ??
+            item.duration_sec ??
+            item.cycle_time ??
+            item.ct ??
+            item.duration ??
+            item.加工時間 ??
+            item.CT;
           const cycleTime = Number(ctRaw);
           if (!group || !station || Number.isNaN(cycleTime) || cycleTime < 0) return null;
           return { group, trial, station, cycleTime };
@@ -305,4 +330,380 @@
         },
         async syncToSupabase(rows, tableName = "event") {
           const clean = normalizeFallback(rows);
-          if (!clean.length) throw new
+          if (!clean.length) throw new Error("沒有可同步的資料");
+          const nowIso = new Date().toISOString();
+          const payload = clean.map((r) => ({
+            group_id: r.group,
+            run_code: String(r.trial),
+            station_id: r.station,
+            duration_sec: r.cycleTime,
+            start_time: nowIso,
+            finish_time: nowIso,
+            status: "completed"
+          }));
+          const res = await fetch(`${FALLBACK_REST_URL}${encodeURIComponent(tableName)}`, {
+            method: "POST",
+            headers: {
+              apikey: FALLBACK_KEY,
+              Authorization: `Bearer ${FALLBACK_KEY}`,
+              "Content-Type": "application/json",
+              Prefer: "return=representation"
+            },
+            body: JSON.stringify(payload)
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data?.message || `同步失敗 (${res.status})`);
+          return data;
+        }
+      };
+    }
+
+    const appState = {
+      rows: [],
+      selectedGroups: new Set(),
+      selectedTrial: "__ALL__"
+    };
+
+    const ui = {
+      fileInput: document.getElementById("fileInput"),
+      btnSyncToSupabase: document.getElementById("btnSyncToSupabase"),
+      btnLoadFromSupabase: document.getElementById("btnLoadFromSupabase"),
+      btnLoadSample: document.getElementById("btnLoadSample"),
+      statusBox: document.getElementById("statusBox"),
+      groupChips: document.getElementById("groupChips"),
+      btnAllGroups: document.getElementById("btnAllGroups"),
+      btnNoGroups: document.getElementById("btnNoGroups"),
+      trialSelect: document.getElementById("trialSelect"),
+      jsonCount: document.getElementById("jsonCount"),
+      jsonView: document.getElementById("jsonView"),
+      btnCopyJson: document.getElementById("btnCopyJson"),
+      btnDownloadJson: document.getElementById("btnDownloadJson"),
+      outCount: document.getElementById("outCount"),
+      outTotalTime: document.getElementById("outTotalTime"),
+      outOverallCT: document.getElementById("outOverallCT"),
+      stationRows: document.getElementById("stationRows")
+    };
+
+    function setMsg(text, mode = "info") {
+      ui.statusBox.textContent = text;
+      ui.statusBox.className = "status" + (mode === "ok" ? " ok" : mode === "err" ? " err" : "");
+    }
+
+    function parseCSV(text) {
+      const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+      if (lines.length < 2) return [];
+      const splitLine = (line) => {
+        const out = [];
+        let cur = "";
+        let quoted = false;
+        for (let i = 0; i < line.length; i++) {
+          const ch = line[i];
+          if (ch === '"') quoted = !quoted;
+          else if (ch === "," && !quoted) {
+            out.push(cur.trim());
+            cur = "";
+          } else cur += ch;
+        }
+        out.push(cur.trim());
+        return out;
+      };
+      const headers = splitLine(lines[0]);
+      return lines.slice(1).map((line) => {
+        const vals = splitLine(line);
+        const obj = {};
+        headers.forEach((h, idx) => { obj[h] = vals[idx] ?? ""; });
+        return obj;
+      });
+    }
+
+    async function parseExcel(file) {
+      if (!window.XLSX || typeof window.XLSX.read !== "function") {
+        throw new Error("Excel 解析套件（SheetJS）尚未載入");
+      }
+      const buffer = await file.arrayBuffer();
+      const workbook = window.XLSX.read(buffer, { type: "array" });
+      const rows = [];
+      for (const sheetName of workbook.SheetNames) {
+        const sheet = workbook.Sheets[sheetName];
+        const jsonRows = window.XLSX.utils.sheet_to_json(sheet, { defval: "" });
+        if (Array.isArray(jsonRows) && jsonRows.length > 0) {
+          rows.push(...jsonRows);
+        }
+      }
+      return rows;
+    }
+
+    function getActiveRows() {
+      return appState.rows.filter((r) => {
+        const gOk = appState.selectedGroups.size > 0 && appState.selectedGroups.has(r.group);
+        const tOk =
+          appState.selectedTrial === "__ALL__" ||
+          String(r.trial) === String(appState.selectedTrial);
+        return gOk && tOk;
+      });
+    }
+
+    function refreshFilters() {
+      const groups = Array.from(new Set(appState.rows.map((r) => r.group))).sort();
+      const trials = Array.from(new Set(appState.rows.map((r) => r.trial))).sort((a, b) =>
+        String(a).localeCompare(String(b), undefined, { numeric: true })
+      );
+
+      if (appState.selectedGroups.size === 0) {
+        groups.forEach((g) => appState.selectedGroups.add(g));
+      } else {
+        const valid = new Set(groups);
+        appState.selectedGroups.forEach((g) => {
+          if (!valid.has(g)) appState.selectedGroups.delete(g);
+        });
+      }
+
+      ui.groupChips.innerHTML = "";
+      if (groups.length === 0) {
+        ui.groupChips.innerHTML = `<span style="color: var(--muted); font-size: 0.85rem;">尚無組別</span>`;
+      } else {
+        groups.forEach((g) => {
+          const lbl = document.createElement("label");
+          lbl.className = "chip";
+          const cb = document.createElement("input");
+          cb.type = "checkbox";
+          cb.checked = appState.selectedGroups.has(g);
+          cb.addEventListener("change", () => {
+            if (cb.checked) appState.selectedGroups.add(g);
+            else appState.selectedGroups.delete(g);
+            renderPage();
+          });
+          const sp = document.createElement("span");
+          sp.textContent = g;
+          lbl.appendChild(cb);
+          lbl.appendChild(sp);
+          ui.groupChips.appendChild(lbl);
+        });
+      }
+
+      const prevTrial = appState.selectedTrial;
+      ui.trialSelect.innerHTML = `<option value="__ALL__">全部場次</option>`;
+      trials.forEach((t) => {
+        const opt = document.createElement("option");
+        opt.value = String(t);
+        opt.textContent = `第 ${t} 次`;
+        ui.trialSelect.appendChild(opt);
+      });
+      ui.trialSelect.disabled = trials.length === 0;
+      if (trials.map(String).includes(String(prevTrial))) {
+        ui.trialSelect.value = String(prevTrial);
+      } else {
+        appState.selectedTrial = "__ALL__";
+        ui.trialSelect.value = "__ALL__";
+      }
+    }
+
+    function calcStep3(rows) {
+      if (!rows.length) return { count: 0, totalTime: 0, overallCT: 0, stations: [] };
+
+      const map = new Map();
+      rows.forEach((r) => {
+        if (!map.has(r.station)) map.set(r.station, []);
+        map.get(r.station).push(r.cycleTime);
+      });
+
+      const names = Array.from(map.keys());
+      const lastList = map.get(names[names.length - 1]) ?? [];
+      const count = lastList.length;
+
+      const base = names.map((name) => {
+        const arr = map.get(name);
+        const n = arr.length;
+        const sum = arr.reduce((a, b) => a + b, 0);
+        return { name, n, avg: n ? sum / n : 0, sum };
+      });
+
+      const maxAvg = Math.max(...base.map((s) => s.avg), 0);
+      const totalAllSum = base.reduce((a, b) => a + b.sum, 0);
+      const leadIn = base.reduce((a, b) => a + b.avg, 0);
+      const totalTime =
+        count > 1 ? leadIn + (count - 1) * maxAvg : Math.max(...base.map((s) => s.sum), 0);
+      const overallCT = count > 0 ? totalTime / count : 0;
+
+      const stations = base.map((s) => ({
+        ...s,
+        idle: Math.max(0, (maxAvg - s.avg) * s.n),
+        eff: maxAvg > 0 ? (s.avg / maxAvg) * 100 : 0,
+        share: totalAllSum > 0 ? (s.sum / totalAllSum) * 100 : 0,
+        bottleneck: maxAvg > 0 && Math.abs(s.avg - maxAvg) < 1e-9
+      }));
+
+      return { count, totalTime, overallCT, stations };
+    }
+
+    function renderPage() {
+      const active = getActiveRows();
+      const jsonReady = active.map(({ group, trial, station, cycleTime }) => ({
+        group_id: group,
+        run_code: String(trial),
+        station_id: station,
+        duration_sec: cycleTime
+      }));
+      ui.jsonView.textContent = JSON.stringify(jsonReady, null, 2);
+      ui.jsonCount.textContent = String(jsonReady.length);
+
+      const res = calcStep3(active);
+      if (!active.length) {
+        ui.outCount.textContent = "-";
+        ui.outTotalTime.textContent = "-";
+        ui.outOverallCT.textContent = "-";
+        ui.stationRows.innerHTML = `<tr><td colspan="7" class="empty">目前勾選條件無資料</td></tr>`;
+        return;
+      }
+
+      ui.outCount.textContent = String(res.count);
+      ui.outTotalTime.textContent = res.totalTime.toFixed(1);
+      ui.outOverallCT.textContent = res.overallCT.toFixed(2);
+
+      ui.stationRows.innerHTML = res.stations
+        .map(
+          (s) => `
+          <tr>
+            <td>${s.name}${s.bottleneck ? `<span class="badge">瓶頸站</span>` : ""}</td>
+            <td>${s.n}</td>
+            <td>${s.avg.toFixed(2)}</td>
+            <td>${s.sum.toFixed(1)}</td>
+            <td>${s.idle.toFixed(1)}</td>
+            <td>${s.eff.toFixed(1)}%</td>
+            <td>${s.share.toFixed(1)}%</td>
+          </tr>
+        `
+        )
+        .join("");
+    }
+
+    function applyRows(rows, sourceName) {
+      if (!rows.length) {
+        setMsg(`「${sourceName}」中沒有有效的工作站與加工時間資料。`, "err");
+        return;
+      }
+      appState.rows = rows;
+      appState.selectedGroups.clear();
+      appState.selectedTrial = "__ALL__";
+      refreshFilters();
+      renderPage();
+      setMsg(`已從「${sourceName}」載入 ${rows.length} 筆資料。`, "ok");
+    }
+
+    ui.fileInput.addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        const lower = file.name.toLowerCase();
+        let raw = [];
+        if (lower.endsWith(".json")) {
+          const text = await file.text();
+          const parsed = JSON.parse(text);
+          raw = Array.isArray(parsed)
+            ? parsed
+            : parsed.ta1_events ?? parsed.data ?? parsed.records ?? [];
+        } else if (lower.endsWith(".csv")) {
+          const text = await file.text();
+          raw = parseCSV(text);
+        } else if (lower.endsWith(".xlsx") || lower.endsWith(".xls")) {
+          raw = await parseExcel(file);
+        } else {
+          throw new Error("僅支援 .csv、.json、.xlsx 或 .xls 檔案");
+        }
+        const bridge = getBridge();
+        applyRows(bridge.normalizeRecords(raw), file.name);
+      } catch (err) {
+        setMsg(`檔案解析失敗：${err.message}`, "err");
+      } finally {
+        e.target.value = "";
+      }
+    });
+
+    ui.btnSyncToSupabase.addEventListener("click", async () => {
+      const toSync = getActiveRows().length > 0 ? getActiveRows() : appState.rows;
+      const bridge = getBridge();
+      ui.btnSyncToSupabase.disabled = true;
+      setMsg(`正在同步 ${toSync.length} 筆資料至 Supabase (event)...`);
+      try {
+        await bridge.syncToSupabase(toSync, "event");
+        setMsg(`已成功同步 ${toSync.length} 筆資料至 Supabase (event)。`, "ok");
+      } catch (err) {
+        setMsg(err.message, "err");
+      } finally {
+        ui.btnSyncToSupabase.disabled = false;
+      }
+    });
+
+    ui.btnLoadFromSupabase.addEventListener("click", async () => {
+      const bridge = getBridge();
+      ui.btnLoadFromSupabase.disabled = true;
+      setMsg("正在從 Supabase (event) 讀取資料...");
+      try {
+        const cloudRaw = await bridge.fetchFromSupabase("event");
+        applyRows(bridge.normalizeRecords(cloudRaw), "Supabase (event)");
+      } catch (err) {
+        setMsg(err.message, "err");
+      } finally {
+        ui.btnLoadFromSupabase.disabled = false;
+      }
+    });
+
+    ui.btnLoadSample.addEventListener("click", () => {
+      const sample = [
+        { group_id: "G01", run_code: "3", station_id: "ST1", duration_sec: 10 },
+        { group_id: "G01", run_code: "3", station_id: "ST2", duration_sec: 10 },
+        { group_id: "G01", run_code: "3", station_id: "ST3", duration_sec: 10 },
+        { group_id: "G01", run_code: "3", station_id: "ST1", duration_sec: 10 },
+        { group_id: "G01", run_code: "3", station_id: "ST2", duration_sec: 10 },
+        { group_id: "G01", run_code: "3", station_id: "ST3", duration_sec: 10 },
+        { group_id: "G02", run_code: "3", station_id: "ST1", duration_sec: 10 },
+        { group_id: "G02", run_code: "3", station_id: "ST2", duration_sec: 20 },
+        { group_id: "G02", run_code: "3", station_id: "ST3", duration_sec: 10 },
+        { group_id: "G02", run_code: "3", station_id: "ST1", duration_sec: 10 },
+        { group_id: "G02", run_code: "3", station_id: "ST2", duration_sec: 20 },
+        { group_id: "G02", run_code: "3", station_id: "ST3", duration_sec: 10 }
+      ];
+      applyRows(getBridge().normalizeRecords(sample), "G01 / G02 範例測試");
+    });
+
+    ui.btnAllGroups.addEventListener("click", () => {
+      appState.selectedGroups = new Set(appState.rows.map((r) => r.group));
+      refreshFilters();
+      renderPage();
+    });
+
+    ui.btnNoGroups.addEventListener("click", () => {
+      appState.selectedGroups.clear();
+      refreshFilters();
+      renderPage();
+    });
+
+    ui.trialSelect.addEventListener("change", (e) => {
+      appState.selectedTrial = e.target.value;
+      renderPage();
+    });
+
+    ui.btnCopyJson.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(ui.jsonView.textContent);
+        setMsg("已複製 JSON 格式資料。", "ok");
+      } catch {
+        setMsg("複製失敗，請手動選取 JSON 內容複製。", "err");
+      }
+    });
+
+    ui.btnDownloadJson.addEventListener("click", () => {
+      const blob = new Blob(["\uFEFF" + ui.jsonView.textContent], {
+        type: "application/json;charset=utf-8"
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "ta1_events.json";
+      a.click();
+      URL.revokeObjectURL(url);
+      setMsg("已下載 ta1_events.json。", "ok");
+    });
+  </script>
+</body>
+</html>
