@@ -1,323 +1,122 @@
-<!DOCTYPE html>
-<html lang="zh-TW">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>生產線 Cycle Time 與步驟 3 分析器</title>
-  <style>
-    :root {
-      --bg: #f4f6f9;
-      --surface: #ffffff;
-      --surface-alt: #f8fafc;
-      --text: #0f172a;
-      --muted: #64748b;
-      --border: #e2e8f0;
-      --accent: #1d4ed8;
-      --accent-soft: #eff6ff;
-      --danger: #b91c1c;
-      --danger-soft: #fef2f2;
-      --danger-border: #fecaca;
+// data.js
+const SUPABASE_CONFIG = {
+  url: "https://你的專案ID.supabase.co",
+  anonKey: "你的_ANON_PUBLIC_KEY",
+  table: "production_records"
+};
+
+let supabaseClient = null;
+
+function getSupabaseClient() {
+  if (!supabaseClient) {
+    if (!window.supabase || typeof window.supabase.createClient !== "function") {
+      throw new Error("找不到 Supabase 套件，請確認已載入 @supabase/supabase-js");
     }
-
-    * { box-sizing: border-box; }
-
-    body {
-      margin: 0;
-      padding: 20px 14px;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans TC", sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      line-height: 1.5;
+    if (
+      SUPABASE_CONFIG.url.includes("你的專案ID") ||
+      SUPABASE_CONFIG.anonKey.includes("你的_ANON_PUBLIC_KEY")
+    ) {
+      throw new Error("請先在 data.js 填入正確的 SUPABASE_URL 與 SUPABASE_ANON_KEY");
     }
+    supabaseClient = window.supabase.createClient(
+      SUPABASE_CONFIG.url,
+      SUPABASE_CONFIG.anonKey
+    );
+  }
+  return supabaseClient;
+}
 
-    .wrap { max-width: 980px; margin: 0 auto; }
-    h1 { margin: 0 0 6px 0; font-size: 1.4rem; }
-    .sub { margin: 0 0 18px 0; color: var(--muted); font-size: 0.9rem; }
+/**
+ * 將 CSV、JSON 或 Supabase 來源的原始資料，統一轉成標準格式
+ * 回傳：{ group, trial, station, cycleTime, raw }
+ */
+function normalizeRecords(rawList) {
+  if (!Array.isArray(rawList)) return [];
 
-    .panel {
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 18px;
-      margin-bottom: 16px;
-    }
+  return rawList
+    .map((item) => {
+      if (!item || typeof item !== "object") return null;
 
-    .panel-title {
-      margin: 0 0 12px 0;
-      padding-bottom: 8px;
-      border-bottom: 1px solid var(--border);
-      font-size: 1.05rem;
-    }
+      const group = String(
+        item.group ?? item.group_id ?? item.組別 ?? item.組 ?? ""
+      ).trim();
 
-    .field { margin-bottom: 14px; }
-    .field:last-child { margin-bottom: 0; }
-    .label { display: block; font-weight: 600; margin-bottom: 6px; font-size: 0.92rem; }
+      const trialRaw = item.trial ?? item.test_no ?? item.round ?? item.場次 ?? 1;
+      const trial = Number(trialRaw);
 
-    input[type="file"] {
-      width: 100%;
-      max-width: 420px;
-      padding: 8px;
-      background: var(--surface-alt);
-      border: 1px dashed #94a3b8;
-      border-radius: 8px;
-    }
+      const station = String(
+        item.station ?? item.station_id ?? item.工作站 ?? item.站別 ?? ""
+      ).trim();
 
-    .toolbar { display: flex; gap: 8px; margin-bottom: 8px; }
-    .btn {
-      padding: 4px 10px;
-      font-size: 0.84rem;
-      border: 1px solid #cbd5e1;
-      border-radius: 6px;
-      background: #fff;
-      cursor: pointer;
-    }
-    .btn:hover { background: var(--surface-alt); }
+      const ctRaw =
+        item.cycleTime ??
+        item.cycle_time ??
+        item.ct ??
+        item.duration ??
+        item.加工時間 ??
+        item.CT;
+      const cycleTime = Number(ctRaw);
 
-    .group-list { display: flex; flex-wrap: wrap; gap: 8px; }
-    .group-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 5px 11px;
-      border: 1px solid #cbd5e1;
-      border-radius: 999px;
-      background: #fff;
-      font-size: 0.88rem;
-      cursor: pointer;
-      user-select: none;
-    }
-    .group-pill:has(input:checked) {
-      background: var(--accent-soft);
-      border-color: var(--accent);
-      color: var(--accent);
-      font-weight: 600;
-    }
+      if (!group || !station || Number.isNaN(cycleTime) || cycleTime < 0) {
+        return null;
+      }
 
-    select {
-      min-width: 180px;
-      padding: 6px 10px;
-      border: 1px solid #cbd5e1;
-      border-radius: 6px;
-      background: #fff;
-    }
-
-    .status {
-      margin-top: 12px;
-      padding: 8px 12px;
-      border-radius: 6px;
-      background: var(--surface-alt);
-      color: var(--muted);
-      font-size: 0.86rem;
-    }
-
-    .kpi-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-      gap: 12px;
-    }
-
-    .kpi {
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 14px;
-      background: var(--surface-alt);
-    }
-
-    .kpi-name { font-size: 0.86rem; color: var(--muted); margin-bottom: 4px; }
-    .kpi-val { font-size: 1.6rem; font-weight: 700; color: var(--accent); }
-    .kpi-note { font-size: 0.8rem; color: var(--muted); margin-top: 4px; }
-
-    .alert {
-      padding: 10px 12px;
-      border-radius: 8px;
-      background: var(--danger-soft);
-      border: 1px solid var(--danger-border);
-      color: var(--danger);
-      font-weight: 600;
-      margin-bottom: 12px;
-      font-size: 0.9rem;
-    }
-
-    .table-wrap { overflow-x: auto; }
-    table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
-    th, td {
-      padding: 9px 10px;
-      text-align: left;
-      border-bottom: 1px solid var(--border);
-      white-space: nowrap;
-    }
-    th { background: var(--surface-alt); color: #334155; }
-    tr.bn { background: #fff8f8; }
-    .tag-bn {
-      margin-left: 6px;
-      padding: 1px 6px;
-      font-size: 0.75rem;
-      color: var(--danger);
-      background: var(--danger-soft);
-      border: 1px solid var(--danger-border);
-      border-radius: 4px;
-      font-weight: 700;
-    }
-    .bar-bg { width: 110px; height: 9px; background: #e2e8f0; border-radius: 999px; overflow: hidden; }
-    .bar-fill { height: 100%; background: var(--accent); }
-    tr.bn .bar-fill { background: var(--danger); }
-    .empty { text-align: center !important; color: var(--muted); padding: 20px !important; }
-  </style>
-</head>
-<body>
-  <div class="wrap">
-    <h1>生產線 Cycle Time 與【計算步驟 3】分析器</h1>
-    <p class="sub">上傳本機 CSV 檔即可複選組別、篩選場次，並計算整體 Cycle Time 與工作站瓶頸。</p>
-
-    <section class="panel">
-      <h2 class="panel-title">1. 上傳 CSV 與篩選</h2>
-      <div class="field">
-        <label class="label" for="csvInput">選擇 CSV 檔案</label>
-        <input type="file" id="csvInput" accept=".csv" />
-      </div>
-
-      <div id="filterArea" style="display:none;">
-        <div class="field">
-          <span class="label">組別（可複選）</span>
-          <div class="toolbar">
-            <button type="button" class="btn" onclick="setAllGroups(true)">全選</button>
-            <button type="button" class="btn" onclick="setAllGroups(false)">清除</button>
-          </div>
-          <div id="groupBox" class="group-list"></div>
-        </div>
-
-        <div class="field">
-          <label class="label" for="sessionSelect">場次</label>
-          <select id="sessionSelect" onchange="runCalc()"></select>
-        </div>
-      </div>
-
-      <div id="statusMsg" class="status">尚未上傳 CSV 檔案。</div>
-    </section>
-
-    <section class="panel">
-      <h2 class="panel-title">2. 【計算步驟 3】整體生產活動 Cycle Time 與產出分析</h2>
-      <div class="kpi-grid">
-        <div class="kpi">
-          <div class="kpi-name">共產出組數</div>
-          <div class="kpi-val" id="kpiUnits">-</div>
-          <div class="kpi-note" id="kpiUnitsNote">依終點工作站筆數計算</div>
-        </div>
-        <div class="kpi">
-          <div class="kpi-name">生產活動總耗時</div>
-          <div class="kpi-val" id="kpiSpan">-</div>
-          <div class="kpi-note" id="kpiSpanNote">首件開工至末件完工</div>
-        </div>
-        <div class="kpi">
-          <div class="kpi-name">整體 Cycle Time</div>
-          <div class="kpi-val" id="kpiCT">-</div>
-          <div class="kpi-note" id="kpiCTNote">總耗時 ÷ 總產出組數</div>
-        </div>
-      </div>
-    </section>
-
-    <section class="panel">
-      <h2 class="panel-title">3. 各工作站作業 Cycle Time 與瓶頸站判定</h2>
-      <div id="bnAlert" class="alert" style="display:none;"></div>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>工作站</th>
-              <th>加工筆數</th>
-              <th>平均 CT（秒）</th>
-              <th>總工時（秒）</th>
-              <th>平衡閒置（秒）</th>
-              <th>平衡率（%）</th>
-              <th>工時比例</th>
-            </tr>
-          </thead>
-          <tbody id="stBody">
-            <tr><td colspan="7" class="empty">上傳 CSV 後顯示結果</td></tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
-  </div>
-
-  <script>
-    let rowsData = [];
-
-    document.getElementById('csvInput').addEventListener('change', (e) => {
-      const file = e.target.files && e.target.files[0];
-      if (!file) return;
-
-      const reader = new FileReader();
-      reader.onload = (ev) => {
-        const text = String(ev.target.result || '').replace(/^\uFEFF/, '');
-        const parsed = parseCSV(text);
-        if (parsed.length === 0) {
-          alert('CSV 沒有有效資料列。');
-          return;
-        }
-        normalizeCSV(parsed, file.name);
+      return {
+        group,
+        trial: Number.isNaN(trial) ? 1 : trial,
+        station,
+        cycleTime,
+        raw: item
       };
-      reader.readAsText(file, 'utf-8');
-    });
+    })
+    .filter(Boolean);
+}
 
-    function parseCSV(text) {
-      const lines = text.split(/\r?\n/).filter((l) => l.trim() !== '');
-      if (lines.length < 2) return [];
-      const delim = lines[0].includes('\t') ? '\t' : ',';
-      const headers = splitLine(lines[0], delim).map((h) => h.trim());
-      const out = [];
-      for (let i = 1; i < lines.length; i++) {
-        const cols = splitLine(lines[i], delim);
-        const obj = {};
-        headers.forEach((h, idx) => {
-          obj[h] = cols[idx] !== undefined ? cols[idx].trim() : '';
-        });
-        out.push(obj);
-      }
-      return out;
-    }
+/**
+ * 從 Supabase 讀取雲端資料
+ */
+async function fetchFromSupabase() {
+  const client = getSupabaseClient();
+  const { data, error } = await client
+    .from(SUPABASE_CONFIG.table)
+    .select("*")
+    .order("id", { ascending: true });
 
-    function splitLine(line, delim) {
-      const result = [];
-      let cur = '';
-      let inQuotes = false;
-      for (let i = 0; i < line.length; i++) {
-        const ch = line[i];
-        if (ch === '"') {
-          inQuotes = !inQuotes;
-        } else if (ch === delim && !inQuotes) {
-          result.push(cur);
-          cur = '';
-        } else {
-          cur += ch;
-        }
-      }
-      result.push(cur);
-      return result;
-    }
+  if (error) {
+    throw new Error(`Supabase 讀取失敗：${error.message}`);
+  }
+  return data ?? [];
+}
 
-    function pickCol(row, names) {
-      const keys = Object.keys(row);
-      for (const n of names) {
-        const found = keys.find((k) => k.trim().toLowerCase() === n.toLowerCase());
-        if (found) return found;
-      }
-      return null;
-    }
+/**
+ * 將目前標準化資料同步寫入 Supabase 雲端
+ */
+async function syncToSupabase(normalizedRows) {
+  if (!Array.isArray(normalizedRows) || normalizedRows.length === 0) {
+    throw new Error("目前沒有可同步至 Supabase 的資料");
+  }
 
-    function parseSec(val) {
-      if (!val) return null;
-      const m = String(val).trim().match(/(\d{1,2}):(\d{2})(?::(\d{2}(?:\.\d+)?))?/);
-      if (m) {
-        return parseInt(m[1], 10) * 3600 + parseInt(m[2], 10) * 60 + (m[3] ? parseFloat(m[3]) : 0);
-      }
-      const d = Date.parse(val);
-      return Number.isNaN(d) ? null : d / 1000;
-    }
+  const client = getSupabaseClient();
+  const payload = normalizedRows.map((row) => ({
+    group_id: row.group,
+    test_no: row.trial,
+    station: row.station,
+    cycle_time: row.cycleTime
+  }));
 
-    function fmtClock(sec) {
-      if (sec === null || Number.isNaN(sec)) return '-';
-      const sDay = Math.floor(((sec % 86400) + 86400) % 86400);
-      const hh = String(Math.floor(sDay / 3600)).padStart(2, '0');
-      const mm = String(Math.floor((sDay % 3600) / 60)).padStart(2, '0');
-      const ss = String(Math.floor(sDay % 60
+  const { data, error } = await client
+    .from(SUPABASE_CONFIG.table)
+    .insert(payload)
+    .select();
+
+  if (error) {
+    throw new Error(`Supabase 同步寫入失敗：${error.message}`);
+  }
+  return data ?? [];
+}
+
+window.SupabaseBridge = {
+  normalizeRecords,
+  fetchFromSupabase,
+  syncToSupabase
+};
