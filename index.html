@@ -3,853 +3,847 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>生產線 Cycle Time 與【計算步驟 3】分析器</title>
+  <title>Supabase 生產線即時監控儀表板（ST01~ST07）</title>
   <style>
     :root {
-      --bg: #f4f6f9;
-      --card: #ffffff;
-      --text: #111827;
-      --muted: #6b7280;
-      --border: #e5e7eb;
-      --primary: #2563eb;
-      --primary-hover: #1d4ed8;
-      --success: #059669;
-      --accent: #7c3aed;
-      --danger: #dc2626;
+      --bg: #0b1120;
+      --surface: #111827;
+      --card: #1e293b;
+      --card-2: #172033;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --border: #334155;
+      --accent: #38bdf8;
+      --accent-2: #818cf8;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --err: #ef4444;
     }
-    * { box-sizing: border-box; }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
     body {
-      margin: 0;
-      padding: 20px 14px 48px;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans TC", sans-serif;
       background: var(--bg);
       color: var(--text);
+      padding: 18px;
       line-height: 1.5;
     }
-    .wrap { max-width: 1020px; margin: 0 auto; }
-    h1 { margin: 0 0 4px; font-size: 1.6rem; }
-    .desc { margin: 0 0 18px; color: var(--muted); font-size: 0.92rem; }
-    .card {
+
+    .container { max-width: 1400px; margin: 0 auto; }
+
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px 20px;
+      margin-bottom: 14px;
+    }
+
+    .title-wrap h1 { font-size: 1.25rem; font-weight: 700; }
+    .title-wrap p { font-size: 0.82rem; color: var(--muted); margin-top: 2px; word-break: break-all; }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 0.84rem;
+      font-weight: 600;
+      background: rgba(34, 197, 94, 0.14);
+      color: #86efac;
+      border: 1px solid rgba(34, 197, 94, 0.35);
+    }
+
+    .badge.err {
+      background: rgba(239, 68, 68, 0.14);
+      color: #fca5a5;
+      border-color: rgba(239, 68, 68, 0.35);
+    }
+
+    .dot {
+      width: 8px; height: 8px; border-radius: 50%;
+      background: var(--ok);
+      animation: blink 1.6s infinite;
+    }
+
+    .badge.err .dot { background: var(--err); animation: none; }
+
+    @keyframes blink {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.3; }
+    }
+
+    .toolbar {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 10px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px 16px;
+      margin-bottom: 14px;
+    }
+
+    .conn-bar {
+      display: grid;
+      grid-template-columns: 2fr 1.5fr auto;
+      gap: 10px;
+      background: var(--card-2);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 12px 16px;
+      margin-bottom: 14px;
+      align-items: end;
+    }
+
+    @media (max-width: 820px) {
+      .conn-bar { grid-template-columns: 1fr; }
+    }
+
+    .field { display: flex; flex-direction: column; gap: 5px; }
+    label { font-size: 0.76rem; color: var(--muted); }
+
+    input, select, button {
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 0.88rem;
+    }
+
+    button {
+      background: #0284c7;
+      border-color: #0284c7;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    button:hover { background: #0369a1; }
+    button.ghost { background: transparent; border-color: var(--border); }
+    button.ghost:hover { background: var(--card-2); }
+
+    .actions { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+
+    .kpi {
       background: var(--card);
       border: 1px solid var(--border);
       border-radius: 12px;
-      padding: 18px 20px;
+      padding: 14px 16px;
+    }
+
+    .kpi .k-label { font-size: 0.78rem; color: var(--muted); }
+    .kpi .k-val { font-size: 1.45rem; font-weight: 700; color: var(--accent); margin: 3px 0; }
+    .kpi .k-sub { font-size: 0.75rem; color: var(--muted); }
+
+    .section {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
       margin-bottom: 16px;
     }
-    .card h2 { margin: 0 0 12px; font-size: 1.12rem; }
-    .toolbar {
+
+    .section-head {
       display: flex;
       flex-wrap: wrap;
-      gap: 10px;
+      justify-content: space-between;
       align-items: center;
+      gap: 8px;
       margin-bottom: 12px;
     }
-    button, .file-btn {
-      border: 1px solid var(--border);
-      background: #fff;
-      color: var(--text);
-      padding: 8px 14px;
-      border-radius: 8px;
-      font-size: 0.9rem;
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-    }
-    button:hover:not(:disabled), .file-btn:hover { background: #f3f4f6; }
-    button:disabled { opacity: 0.55; cursor: not-allowed; }
-    .file-btn {
-      background: var(--primary);
-      border-color: var(--primary);
-      color: #fff;
-    }
-    .file-btn:hover { background: var(--primary-hover); }
-    .btn-success {
-      background: var(--success);
-      border-color: var(--success);
-      color: #fff;
-    }
-    .btn-accent {
-      background: var(--accent);
-      border-color: var(--accent);
-      color: #fff;
-    }
-    .status {
-      padding: 10px 12px;
-      border-radius: 8px;
-      font-size: 0.9rem;
-      background: #f9fafb;
-      border: 1px solid var(--border);
-      color: var(--muted);
-      margin-bottom: 14px;
-    }
-    .status.ok { background: #ecfdf5; border-color: #a7f3d0; color: #065f46; }
-    .status.err { background: #fef2f2; border-color: #fecaca; color: #991b1b; }
-    .grid-2 {
+
+    .section-title { font-size: 1rem; font-weight: 700; }
+    .section-note { font-size: 0.8rem; color: var(--muted); }
+
+    .stations-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
-      gap: 14px;
+      grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
+      gap: 12px;
     }
-    .box {
+
+    .st-card {
+      background: var(--card-2);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      cursor: pointer;
+      transition: border-color 0.15s ease, transform 0.15s ease;
+    }
+
+    .st-card:hover { border-color: var(--accent); transform: translateY(-2px); }
+    .st-card.selected { border-color: var(--accent-2); box-shadow: 0 0 0 1px var(--accent-2); }
+
+    .st-top { display: flex; justify-content: space-between; align-items: center; }
+    .st-code { font-weight: 700; font-size: 0.95rem; color: var(--accent); }
+    .st-pill {
+      font-size: 0.7rem;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.15);
+      color: #e2e8f0;
+    }
+    .st-pill.active {
+      background: rgba(245, 158, 11, 0.2);
+      color: #fcd34d;
+    }
+
+    .st-name { font-size: 0.8rem; color: var(--muted); min-height: 1.2em; }
+
+    .progress-bar {
+      width: 100%;
+      height: 8px;
+      background: var(--bg);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+
+    .progress-fill {
+      height: 100%;
+      background: linear-gradient(90deg, var(--accent), var(--ok));
+      transition: width 0.25s ease;
+    }
+
+    .st-metrics {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      font-size: 0.78rem;
+    }
+
+    .st-metric { background: rgba(11, 17, 32, 0.55); padding: 6px 8px; border-radius: 8px; }
+    .st-metric span { display: block; color: var(--muted); font-size: 0.68rem; }
+    .st-metric strong { font-size: 0.88rem; }
+
+    .table-wrap {
+      overflow-x: auto;
+      max-height: 360px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+    }
+
+    table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+    th, td { padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; }
+    th { position: sticky; top: 0; background: #0f172a; color: var(--accent); z-index: 1; }
+    tr:hover td { background: rgba(56, 189, 248, 0.06); }
+
+    pre {
+      background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 10px;
       padding: 12px;
-      background: #fafafa;
+      font-size: 0.78rem;
+      max-height: 240px;
+      overflow: auto;
+      color: #cbd5e1;
     }
-    .box-head {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      font-weight: 600;
-      font-size: 0.9rem;
-      margin-bottom: 8px;
-    }
-    .mini-btns { display: flex; gap: 6px; }
-    .mini-btns button { padding: 3px 8px; font-size: 0.78rem; }
-    .chips { display: flex; flex-wrap: wrap; gap: 8px; }
-    .chip {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 5px 10px;
-      border-radius: 999px;
-      border: 1px solid var(--border);
-      background: #fff;
-      font-size: 0.88rem;
-      cursor: pointer;
-    }
-    .chip input { margin: 0; accent-color: var(--primary); }
-    select, input[type="text"] {
-      padding: 7px 10px;
-      border-radius: 8px;
-      border: 1px solid var(--border);
-      background: #fff;
-      font-size: 0.9rem;
-    }
-    .trial-row {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      align-items: center;
-    }
-    .flow-meta {
-      display: inline-block;
-      padding: 4px 10px;
-      border-radius: 999px;
-      background: #eff6ff;
-      color: #1d4ed8;
-      font-size: 0.82rem;
-      font-weight: 600;
-    }
-    .flow-wrap {
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      background: #f9fafb;
-      padding: 14px;
-      overflow-x: auto;
-      min-height: 155px;
-    }
-    .metrics {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-      gap: 12px;
-    }
-    .metric {
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 14px;
-      background: #fff;
-    }
-    .metric-label { font-size: 0.85rem; color: var(--muted); }
-    .metric-val { font-size: 1.45rem; font-weight: 700; margin: 4px 0; }
-    .metric-sub { font-size: 0.78rem; color: var(--muted); }
-    .table-wrap { overflow-x: auto; }
-    table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
-    th, td {
-      padding: 10px 12px;
-      border-bottom: 1px solid var(--border);
-      text-align: left;
-      white-space: nowrap;
-    }
-    th { background: #f9fafb; font-weight: 600; }
-    .badge {
-      margin-left: 6px;
-      padding: 2px 8px;
-      border-radius: 999px;
-      background: #fee2e2;
-      color: var(--danger);
-      font-size: 0.76rem;
-      font-weight: 600;
-    }
-    .empty { text-align: center; color: var(--muted); padding: 22px; }
+
+    .err-msg { color: #fca5a5; font-size: 0.84rem; margin-top: 8px; white-space: pre-wrap; }
   </style>
 </head>
 <body>
-  <div class="wrap">
-    <h1>生產線 Cycle Time 與【計算步驟 3】分析器</h1>
-    <p class="desc">可隨時同步任何一組別與任何一次測試至 Supabase，並讓生產流程圖與步驟 3 指標即時連動當前測試。</p>
-
-    <section class="card">
-      <h2>1. 任意組別與場次同步、資料上傳與篩選</h2>
-
-      <div class="toolbar">
-        <button id="btnSyncCurrentFilter" type="button" class="btn-success">同步目前篩選（組別＋場次）</button>
-        <button id="btnSyncSelectedGroupsAllTrials" type="button" class="btn-accent">同步所選組別全部場次</button>
-        <label class="file-btn" for="fileInput">
-          上傳 CSV / JSON / Excel
-          <input
-            id="fileInput"
-            type="file"
-            accept=".csv,.json,.xlsx,.xls,text/csv,application/json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
-            hidden
-          />
-        </label>
-        <button id="btnLoadFromSupabase" type="button">從 Supabase 載入</button>
-        <button id="btnLoadSample" type="button">載入測試資料</button>
+  <div class="container">
+    <header class="topbar">
+      <div class="title-wrap">
+        <h1>Supabase 生產線即時監控儀表板（ST01 ~ ST07）</h1>
+        <p id="syncMeta">尚未同步 • Endpoint: https://dnbngzuwaltmkalfyydk.supabase.co/rest/v1/</p>
       </div>
-
-      <div id="statusBox" class="status">尚未載入資料，請上傳檔案、載入測試資料或從 Supabase 讀取。</div>
-
-      <div class="grid-2">
-        <div class="box">
-          <div class="box-head">
-            <span>組別篩選（可多選）</span>
-            <div class="mini-btns">
-              <button id="btnAllGroups" type="button">全選</button>
-              <button id="btnNoGroups" type="button">全不選</button>
-            </div>
-          </div>
-          <div id="groupChips" class="chips">
-            <span style="color: var(--muted); font-size: 0.85rem;">尚無組別</span>
-          </div>
-        </div>
-
-        <div class="box">
-          <div class="box-head">
-            <span>測試場次選擇 / 指定場次同步</span>
-          </div>
-          <div class="trial-row">
-            <select id="trialSelect" disabled>
-              <option value="__ALL__">全部場次</option>
-            </select>
-            <input id="customTrialInput" type="text" placeholder="指定場次如 5" style="width: 120px;" />
-            <button id="btnSyncCustomTrial" type="button">指定場次並同步</button>
-          </div>
-        </div>
+      <div id="connBadge" class="badge">
+        <span class="dot"></span>
+        <span id="connText">準備連線</span>
       </div>
+    </header>
 
-      <div style="margin-top: 14px;">
-        <div class="box-head" style="margin-bottom: 8px;">
-          <span>生產流程圖（即時同步當前測試內容）</span>
-          <span id="flowMetaBadge" class="flow-meta">目前測試：尚未載入</span>
-        </div>
-        <div id="flowContainer" class="flow-wrap">
-          <div class="empty">請先載入資料以顯示與當前測試同步的生產流程圖</div>
-        </div>
+    <section class="conn-bar">
+      <div class="field">
+        <label for="urlInput">Supabase REST URL（已預設你的資料庫）</label>
+        <input id="urlInput" type="text" value="https://dnbngzuwaltmkalfyydk.supabase.co/rest/v1/" />
+      </div>
+      <div class="field">
+        <label for="keyInput">Supabase API Key（Publishable / Anon Key）</label>
+        <input id="keyInput" type="password" value="sb_publishable_DeHuWKMzk_smJiNPn4XJfw_-q0MiP-s" />
+      </div>
+      <div class="actions">
+        <button id="saveConnBtn" type="button">儲存並連線</button>
+        <button id="resetConnBtn" class="ghost" type="button">還原預設</button>
       </div>
     </section>
 
-    <section class="card">
-      <h2>2. 【計算步驟 3】整體生產活動 Cycle Time 與產出分析</h2>
-      <div class="metrics">
-        <div class="metric">
-          <div class="metric-label">共產出組數</div>
-          <div id="outCount" class="metric-val">-</div>
-          <div class="metric-sub">依最後工作站筆數計算</div>
-        </div>
-        <div class="metric">
-          <div class="metric-label">生產活動總耗時</div>
-          <div id="outTotalTime" class="metric-val">-</div>
-          <div class="metric-sub">首件開工至末件完工（秒）</div>
-        </div>
-        <div class="metric">
-          <div class="metric-label">整體 Cycle Time</div>
-          <div id="outOverallCT" class="metric-val">-</div>
-          <div class="metric-sub">總耗時 ÷ 總產出組數（秒/組）</div>
-        </div>
+    <section class="toolbar">
+      <div class="field">
+        <label for="groupInput">組別篩選（group_id）</label>
+        <input id="groupInput" type="text" placeholder="例如 G12、G25（留空顯示全部）" />
+      </div>
+
+      <div class="field">
+        <label for="runSelect">生產場次篩選（production_run）</label>
+        <select id="runSelect">
+          <option value="">全部場次</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="targetInput">單站目標產量（計算進度 %）</label>
+        <input id="targetInput" type="number" min="1" value="10" />
+      </div>
+
+      <div class="field">
+        <label for="intervalSelect">自動同步間隔</label>
+        <select id="intervalSelect">
+          <option value="2000">每 2 秒</option>
+          <option value="5000" selected>每 5 秒</option>
+          <option value="10000">每 10 秒</option>
+          <option value="0">手動同步</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="detailTableSelect">明細檢視資料表</label>
+        <select id="detailTableSelect">
+          <option value="event">event（TA1 作業事件）</option>
+          <option value="station_wip">station_wip（TA2 即時 WIP）</option>
+          <option value="station_flow">station_flow（TA3 工站流程）</option>
+          <option value="production_run">production_run（TA4 場次主表）</option>
+          <option value="wip_timeline">wip_timeline（TA5 WIP 時間軸）</option>
+        </select>
+      </div>
+
+      <div class="actions">
+        <button id="syncBtn" type="button">立即同步</button>
+        <button id="exportBtn" class="ghost" type="button">匯出 JSON</button>
       </div>
     </section>
 
-    <section class="card">
-      <h2>3. 各工作站作業 Cycle Time 與瓶頸站判定</h2>
+    <section class="kpi-grid">
+      <div class="kpi">
+        <div class="k-label">全線總 WIP（站前備料 + 作業中）</div>
+        <div class="k-val" id="kpiTotalWip">0</div>
+        <div class="k-sub" id="kpiActiveJobs">作業中：0 件</div>
+      </div>
+      <div class="kpi">
+        <div class="k-label">平均 Cycle Time（duration_sec）</div>
+        <div class="k-val" id="kpiAvgCt">0.0s</div>
+        <div class="k-sub" id="kpiLatestCt">最新完工：-</div>
+      </div>
+      <div class="kpi">
+        <div class="k-label">已完成事件數（COMPLETED）</div>
+        <div class="k-val" id="kpiCompleted">0</div>
+        <div class="k-sub" id="kpiTotalEvents">事件總筆數：0</div>
+      </div>
+      <div class="kpi">
+        <div class="k-label">目前場次狀態（TA4）</div>
+        <div class="k-val" id="kpiRunStatus">-</div>
+        <div class="k-sub" id="kpiFlowKey">flow_key：全部</div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="section-head">
+        <div>
+          <div class="section-title">七個工作站即時進度與指標（ST01 ~ ST07）</div>
+          <div class="section-note">點擊任一工作站卡片可過濾下方事件明細；進度依各站完工數／目標產量計算</div>
+        </div>
+        <button id="clearStationBtn" class="ghost" type="button">顯示全部工作站</button>
+      </div>
+      <div class="stations-grid" id="stationsGrid"></div>
+    </section>
+
+    <section class="section">
+      <div class="section-head">
+        <div class="section-title">Buffer WIP 變動歷程（TA5: wip_timeline）</div>
+        <div class="section-note" id="timelineCount">0 筆紀錄</div>
+      </div>
       <div class="table-wrap">
         <table>
-          <thead>
-            <tr>
-              <th>工作站</th>
-              <th>加工筆數</th>
-              <th>平均 CT（秒）</th>
-              <th>總工時（秒）</th>
-              <th>平衡閒置（秒）</th>
-              <th>平衡率（%）</th>
-              <th>工時比例</th>
-            </tr>
-          </thead>
-          <tbody id="stationRows">
-            <tr><td colspan="7" class="empty">請先載入 CSV / JSON / Excel 或測試資料</td></tr>
-          </tbody>
+          <thead id="timelineHead"></thead>
+          <tbody id="timelineBody"></tbody>
         </table>
       </div>
     </section>
+
+    <section class="section">
+      <div class="section-head">
+        <div class="section-title" id="detailTitle">資料表明細：event</div>
+        <div class="section-note" id="detailCount">0 筆</div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead id="detailHead"></thead>
+          <tbody id="detailBody"></tbody>
+        </table>
+      </div>
+      <div class="err-msg" id="errBox"></div>
+    </section>
+
+    <section class="section">
+      <div class="section-head">
+        <div class="section-title">JSON 原始資料</div>
+        <button id="toggleJsonBtn" class="ghost" type="button">收合 / 展開</button>
+      </div>
+      <pre id="jsonBox">載入中...</pre>
+    </section>
   </div>
 
-  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="./data.js"></script>
   <script>
-    const FALLBACK_REST_URL = "https://dnbngzuwaltmkalfyydk.supabase.co/rest/v1/";
-    const FALLBACK_KEY = "sb_publishable_DeHuWKMzk_smJiNPn4XJfw_-q0MiP-s";
+    const DEFAULT_URL = "https://dnbngzuwaltmkalfyydk.supabase.co/rest/v1/";
+    const DEFAULT_KEY = "sb_publishable_DeHuWKMzk_smJiNPn4XJfw_-q0MiP-s";
+    const TABLES = ["event", "station_wip", "station_flow", "production_run", "wip_timeline"];
+    const SEVEN_STATIONS = ["ST01", "ST02", "ST03", "ST04", "ST05", "ST06", "ST07"];
 
-    function normalizeFallback(rawList) {
-      if (!Array.isArray(rawList)) return [];
-      return rawList
-        .map((item, idx) => {
-          if (!item || typeof item !== "object") return null;
-          const group = String(
-            item.group ?? item.group_id ?? item.base_group_id ?? item.組別 ?? item.組 ?? ""
-          ).trim();
-          const trialRaw =
-            item.trial ?? item.run_code ?? item.test_no ?? item.round ?? item.場次 ?? "";
-          const trialStr = String(trialRaw).trim();
-          const trialNum = Number(trialStr.replace(/[^\d.-]/g, ""));
-          const trial =
-            trialStr === ""
-              ? 3
-              : Number.isNaN(trialNum) || trialNum === 0
-                ? trialStr
-                : trialNum;
-          const station = String(
-            item.station ??
-              item.station_id ??
-              item.station_name ??
-              item.工作站 ??
-              item.站別 ??
-              ""
-          ).trim();
-          const ctRaw =
-            item.cycleTime ??
-            item.duration_sec ??
-            item.cycle_time ??
-            item.ct ??
-            item.duration ??
-            item.加工時間 ??
-            item.CT;
-          const cycleTime = Number(ctRaw);
-          if (!group || !station || Number.isNaN(cycleTime) || cycleTime < 0) return null;
-          const timeVal =
-            item.finish_time || item.start_time || item.event_time || item.created_at || item.updated_at || "";
-          const timestamp = timeVal ? Date.parse(timeVal) : NaN;
-          return {
-            group,
-            trial,
-            station,
-            cycleTime,
-            status: String(item.status || "recorded").trim(),
-            timestamp: Number.isNaN(timestamp) ? idx : timestamp
-          };
-        })
-        .filter(Boolean);
-    }
-
-    async function fallbackInsert(tableName, payload) {
-      const res = await fetch(`${FALLBACK_REST_URL}${encodeURIComponent(tableName)}`, {
-        method: "POST",
-        headers: {
-          apikey: FALLBACK_KEY,
-          Authorization: `Bearer ${FALLBACK_KEY}`,
-          "Content-Type": "application/json",
-          Prefer: "return=representation"
-        },
-        body: JSON.stringify(payload)
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data?.message || `同步失敗 (${res.status})`);
-      return data;
-    }
-
-    function getBridge() {
-      if (window.SupabaseBridge) return window.SupabaseBridge;
-      return {
-        normalizeRecords: normalizeFallback,
-        async fetchFromSupabase(tableName = "event") {
-          const res = await fetch(`${FALLBACK_REST_URL}${encodeURIComponent(tableName)}?select=*`, {
-            headers: {
-              apikey: FALLBACK_KEY,
-              Authorization: `Bearer ${FALLBACK_KEY}`
-            }
-          });
-          const data = await res.json();
-          if (!res.ok) throw new Error(data?.message || `讀取失敗 (${res.status})`);
-          return data ?? [];
-        },
-        async syncToSupabase(rows, tableName = "event", statusLabel = "completed") {
-          const clean = normalizeFallback(rows);
-          if (!clean.length) throw new Error("沒有可同步的資料");
-          const nowIso = new Date().toISOString();
-          const payload = clean.map((r) => ({
-            group_id: r.group,
-            run_code: String(r.trial),
-            station_id: r.station,
-            duration_sec: r.cycleTime,
-            start_time: nowIso,
-            finish_time: nowIso,
-            status: statusLabel
-          }));
-          try {
-            return await fallbackInsert(tableName, payload);
-          } catch (err) {
-            if (String(err.message || "").includes("run_code")) {
-              const slim = payload.map(({ run_code, ...rest }) => rest);
-              return await fallbackInsert(tableName, slim);
-            }
-            throw err;
-          }
-        }
-      };
-    }
-
-    const appState = {
-      rows: [],
-      selectedGroups: new Set(),
-      selectedTrial: "__ALL__",
-      overrideTrialLabel: null
+    const state = {
+      url: localStorage.getItem("sb_rest_url") || DEFAULT_URL,
+      key: localStorage.getItem("sb_rest_key") || DEFAULT_KEY,
+      data: {
+        event: [],
+        station_wip: [],
+        station_flow: [],
+        production_run: [],
+        wip_timeline: []
+      },
+      selectedStation: "",
+      timer: null,
+      ws: null,
+      wsTimer: null
     };
 
-    const ui = {
-      btnSyncCurrentFilter: document.getElementById("btnSyncCurrentFilter"),
-      btnSyncSelectedGroupsAllTrials: document.getElementById("btnSyncSelectedGroupsAllTrials"),
-      fileInput: document.getElementById("fileInput"),
-      btnLoadFromSupabase: document.getElementById("btnLoadFromSupabase"),
-      btnLoadSample: document.getElementById("btnLoadSample"),
-      statusBox: document.getElementById("statusBox"),
-      groupChips: document.getElementById("groupChips"),
-      btnAllGroups: document.getElementById("btnAllGroups"),
-      btnNoGroups: document.getElementById("btnNoGroups"),
-      trialSelect: document.getElementById("trialSelect"),
-      customTrialInput: document.getElementById("customTrialInput"),
-      btnSyncCustomTrial: document.getElementById("btnSyncCustomTrial"),
-      flowMetaBadge: document.getElementById("flowMetaBadge"),
-      flowContainer: document.getElementById("flowContainer"),
-      outCount: document.getElementById("outCount"),
-      outTotalTime: document.getElementById("outTotalTime"),
-      outOverallCT: document.getElementById("outOverallCT"),
-      stationRows: document.getElementById("stationRows")
+    const els = {
+      urlInput: document.getElementById("urlInput"),
+      keyInput: document.getElementById("keyInput"),
+      saveConnBtn: document.getElementById("saveConnBtn"),
+      resetConnBtn: document.getElementById("resetConnBtn"),
+      groupInput: document.getElementById("groupInput"),
+      runSelect: document.getElementById("runSelect"),
+      targetInput: document.getElementById("targetInput"),
+      intervalSelect: document.getElementById("intervalSelect"),
+      detailTableSelect: document.getElementById("detailTableSelect"),
+      syncBtn: document.getElementById("syncBtn"),
+      exportBtn: document.getElementById("exportBtn"),
+      clearStationBtn: document.getElementById("clearStationBtn"),
+      toggleJsonBtn: document.getElementById("toggleJsonBtn"),
+      connBadge: document.getElementById("connBadge"),
+      connText: document.getElementById("connText"),
+      syncMeta: document.getElementById("syncMeta"),
+      kpiTotalWip: document.getElementById("kpiTotalWip"),
+      kpiActiveJobs: document.getElementById("kpiActiveJobs"),
+      kpiAvgCt: document.getElementById("kpiAvgCt"),
+      kpiLatestCt: document.getElementById("kpiLatestCt"),
+      kpiCompleted: document.getElementById("kpiCompleted"),
+      kpiTotalEvents: document.getElementById("kpiTotalEvents"),
+      kpiRunStatus: document.getElementById("kpiRunStatus"),
+      kpiFlowKey: document.getElementById("kpiFlowKey"),
+      stationsGrid: document.getElementById("stationsGrid"),
+      timelineHead: document.getElementById("timelineHead"),
+      timelineBody: document.getElementById("timelineBody"),
+      timelineCount: document.getElementById("timelineCount"),
+      detailTitle: document.getElementById("detailTitle"),
+      detailCount: document.getElementById("detailCount"),
+      detailHead: document.getElementById("detailHead"),
+      detailBody: document.getElementById("detailBody"),
+      jsonBox: document.getElementById("jsonBox"),
+      errBox: document.getElementById("errBox")
     };
 
-    function setMsg(text, mode = "info") {
-      ui.statusBox.textContent = text;
-      ui.statusBox.className = "status" + (mode === "ok" ? " ok" : mode === "err" ? " err" : "");
+    function normalizeBaseUrl(u) {
+      const trimmed = (u || DEFAULT_URL).trim();
+      if (trimmed.endsWith("/rest/v1/")) return trimmed;
+      if (trimmed.endsWith("/rest/v1")) return `${trimmed}/`;
+      return `${trimmed.replace(/\/+$/, "")}/rest/v1/`;
     }
 
-    function escapeXml(str) {
-      return String(str)
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;");
+    function setConnStatus(ok, text) {
+      els.connBadge.classList.toggle("err", !ok);
+      els.connText.textContent = text;
     }
 
-    function getCurrentTestLabel(activeRows) {
-      if (!appState.rows.length) return "尚未載入";
-      const groupsText = appState.selectedGroups.size
-        ? Array.from(appState.selectedGroups).join(", ")
-        : "未勾選組別";
-      const trialText = appState.overrideTrialLabel
-        ? `指定第 ${appState.overrideTrialLabel} 次`
-        : appState.selectedTrial === "__ALL__"
-          ? "全部場次"
-          : `第 ${appState.selectedTrial} 次`;
-      return `${groupsText}｜${trialText}（${activeRows.length} 筆）`;
+    function esc(v) {
+      return String(v ?? "")
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;")
+        .replaceAll("'", "&#39;");
     }
 
-    function renderProcessFlow(stations, activeRows) {
-      ui.flowMetaBadge.textContent = `目前測試：${getCurrentTestLabel(activeRows)}`;
+    async function fetchTable(tableName) {
+      const baseUrl = normalizeBaseUrl(state.url);
+      const params = new URLSearchParams();
+      params.set("select", "*");
+      params.set("limit", "500");
 
-      if (!stations || !stations.length) {
-        ui.flowContainer.innerHTML = `<div class="empty">目前勾選條件無工作站流程可顯示</div>`;
-        return;
+      if (tableName === "event" || tableName === "wip_timeline") {
+        params.set("order", "id.desc");
       }
 
-      const boxW = 152;
-      const boxH = 96;
-      const gapX = 48;
-      const padX = 20;
-      const padY = 22;
-      const totalW = padX * 2 + stations.length * boxW + (stations.length - 1) * gapX;
-      const totalH = padY * 2 + boxH;
+      const grp = els.groupInput.value.trim();
+      if (grp) {
+        if (tableName === "station_wip" || tableName === "station_flow") {
+          params.set("group_id", `ilike.*${grp}*`);
+        } else {
+          params.set("group_id", `eq.${grp}`);
+        }
+      }
 
-      const svgParts = [
-        `<svg width="${totalW}" height="${totalH}" viewBox="0 0 ${totalW} ${totalH}" xmlns="http://www.w3.org/2000/svg">`,
-        `<defs><marker id="flowArrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#4b5563"/></marker></defs>`
+      const runId = els.runSelect.value;
+      if (runId && (tableName === "event" || tableName === "wip_timeline")) {
+        params.set("run_id", `eq.${runId}`);
+      }
+
+      const url = `${baseUrl}${encodeURIComponent(tableName)}?${params.toString()}`;
+      const res = await fetch(url, {
+        headers: {
+          apikey: state.key.trim(),
+          Authorization: `Bearer ${state.key.trim()}`,
+          Accept: "application/json"
+        }
+      });
+
+      if (!res.ok) {
+        const msg = await res.text();
+        throw new Error(`${tableName} (${res.status}): ${msg || res.statusText}`);
+      }
+      return await res.json();
+    }
+
+    function renderRunOptions() {
+      const prev = els.runSelect.value;
+      const runs = state.data.production_run || [];
+      const opts = [`<option value="">全部場次</option>`];
+      for (const r of runs) {
+        const label = `${r.flow_key || r.group_id || "RUN"} [${r.status || "-"}] (${String(r.id || "").slice(0, 8)})`;
+        opts.push(`<option value="${esc(r.id)}">${esc(label)}</option>`);
+      }
+      els.runSelect.innerHTML = opts.join("");
+      if (prev && runs.some((r) => String(r.id) === prev)) {
+        els.runSelect.value = prev;
+      }
+    }
+
+    function renderTable(theadEl, tbodyEl, rows, preferredCols = []) {
+      if (!rows || !rows.length) {
+        theadEl.innerHTML = "";
+        tbodyEl.innerHTML = `<tr><td style="padding:14px;color:#94a3b8;">目前無資料</td></tr>`;
+        return;
+      }
+      const allKeys = Array.from(
+        rows.reduce((s, row) => {
+          Object.keys(row || {}).forEach((k) => s.add(k));
+          return s;
+        }, new Set())
+      );
+      const ordered = [
+        ...preferredCols.filter((c) => allKeys.includes(c)),
+        ...allKeys.filter((c) => !preferredCols.includes(c))
       ];
 
-      stations.forEach((s, idx) => {
-        const x = padX + idx * (boxW + gapX);
-        const y = padY;
-        const stroke = s.bottleneck ? "#dc2626" : "#2563eb";
-        const fill = s.bottleneck ? "#fef2f2" : "#ffffff";
-        const titleColor = s.bottleneck ? "#991b1b" : "#1e3a8a";
-
-        svgParts.push(
-          `<rect x="${x}" y="${y}" width="${boxW}" height="${boxH}" rx="10" ry="10" fill="${fill}" stroke="${stroke}" stroke-width="2"/>`,
-          `<text x="${x + boxW / 2}" y="${y + 25}" text-anchor="middle" font-size="14" font-weight="700" fill="${titleColor}">${escapeXml(s.name)}${s.bottleneck ? " (瓶頸)" : ""}</text>`,
-          `<text x="${x + boxW / 2}" y="${y + 50}" text-anchor="middle" font-size="13" fill="#111827">平均 ${s.avg.toFixed(2)} 秒</text>`,
-          `<text x="${x + boxW / 2}" y="${y + 73}" text-anchor="middle" font-size="12" fill="#6b7280">筆數 ${s.n}｜總計 ${s.sum.toFixed(1)}s</text>`
-        );
-
-        if (idx < stations.length - 1) {
-          const x1 = x + boxW + 4;
-          const x2 = x + boxW + gapX - 6;
-          const cy = y + boxH / 2;
-          svgParts.push(
-            `<line x1="${x1}" y1="${cy}" x2="${x2}" y2="${cy}" stroke="#4b5563" stroke-width="2" marker-end="url(#flowArrow)"/>`
-          );
-        }
-      });
-
-      svgParts.push(`</svg>`);
-      ui.flowContainer.innerHTML = svgParts.join("");
-    }
-
-    function parseCSV(text) {
-      const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-      if (lines.length < 2) return [];
-      const splitLine = (line) => {
-        const out = [];
-        let cur = "";
-        let quoted = false;
-        for (let i = 0; i < line.length; i++) {
-          const ch = line[i];
-          if (ch === '"') quoted = !quoted;
-          else if (ch === "," && !quoted) {
-            out.push(cur.trim());
-            cur = "";
-          } else cur += ch;
-        }
-        out.push(cur.trim());
-        return out;
-      };
-      const headers = splitLine(lines[0]);
-      return lines.slice(1).map((line) => {
-        const vals = splitLine(line);
-        const obj = {};
-        headers.forEach((h, idx) => { obj[h] = vals[idx] ?? ""; });
-        return obj;
-      });
-    }
-
-    async function parseExcel(file) {
-      if (!window.XLSX || typeof window.XLSX.read !== "function") {
-        throw new Error("Excel 解析套件（SheetJS）尚未載入");
-      }
-      const buffer = await file.arrayBuffer();
-      const workbook = window.XLSX.read(buffer, { type: "array" });
-      const rows = [];
-      for (const sheetName of workbook.SheetNames) {
-        const sheet = workbook.Sheets[sheetName];
-        const jsonRows = window.XLSX.utils.sheet_to_json(sheet, { defval: "" });
-        if (Array.isArray(jsonRows) && jsonRows.length > 0) {
-          rows.push(...jsonRows);
-        }
-      }
-      return rows;
-    }
-
-    function getActiveRows() {
-      return appState.rows.filter((r) => {
-        const gOk = appState.selectedGroups.size > 0 && appState.selectedGroups.has(r.group);
-        const tOk =
-          appState.selectedTrial === "__ALL__" ||
-          String(r.trial) === String(appState.selectedTrial);
-        return gOk && tOk;
-      });
-    }
-
-    function getSelectedGroupsAllTrialsRows() {
-      if (appState.selectedGroups.size > 0) {
-        return appState.rows.filter((r) => appState.selectedGroups.has(r.group));
-      }
-      return appState.rows.slice();
-    }
-
-    function refreshFilters() {
-      const groups = Array.from(new Set(appState.rows.map((r) => r.group))).sort();
-      const trials = Array.from(new Set(appState.rows.map((r) => r.trial))).sort((a, b) =>
-        String(a).localeCompare(String(b), undefined, { numeric: true })
-      );
-
-      if (appState.selectedGroups.size === 0 && groups.length > 0) {
-        groups.forEach((g) => appState.selectedGroups.add(g));
-      } else {
-        const valid = new Set(groups);
-        appState.selectedGroups.forEach((g) => {
-          if (!valid.has(g)) appState.selectedGroups.delete(g);
-        });
-      }
-
-      ui.groupChips.innerHTML = "";
-      if (groups.length === 0) {
-        ui.groupChips.innerHTML = `<span style="color: var(--muted); font-size: 0.85rem;">尚無組別</span>`;
-      } else {
-        groups.forEach((g) => {
-          const lbl = document.createElement("label");
-          lbl.className = "chip";
-          const cb = document.createElement("input");
-          cb.type = "checkbox";
-          cb.checked = appState.selectedGroups.has(g);
-          cb.addEventListener("change", () => {
-            appState.overrideTrialLabel = null;
-            if (cb.checked) appState.selectedGroups.add(g);
-            else appState.selectedGroups.delete(g);
-            renderPage();
+      theadEl.innerHTML = `<tr>${ordered.map((c) => `<th>${esc(c)}</th>`).join("")}</tr>`;
+      tbodyEl.innerHTML = rows
+        .map((row) => {
+          const tds = ordered.map((c) => {
+            const val = row[c];
+            const txt = val === null || val === undefined ? "" : (typeof val === "object" ? JSON.stringify(val) : String(val));
+            return `<td>${esc(txt)}</td>`;
           });
-          const sp = document.createElement("span");
-          sp.textContent = g;
-          lbl.appendChild(cb);
-          lbl.appendChild(sp);
-          ui.groupChips.appendChild(lbl);
-        });
-      }
-
-      const prevTrial = appState.selectedTrial;
-      ui.trialSelect.innerHTML = `<option value="__ALL__">全部場次</option>`;
-      trials.forEach((t) => {
-        const opt = document.createElement("option");
-        opt.value = String(t);
-        opt.textContent = `第 ${t} 次`;
-        ui.trialSelect.appendChild(opt);
-      });
-      ui.trialSelect.disabled = trials.length === 0;
-      if (trials.map(String).includes(String(prevTrial))) {
-        ui.trialSelect.value = String(prevTrial);
-      } else {
-        appState.selectedTrial = "__ALL__";
-        ui.trialSelect.value = "__ALL__";
-      }
-    }
-
-    function calcStep3(rows) {
-      if (!rows.length) return { count: 0, totalTime: 0, overallCT: 0, stations: [] };
-
-      const map = new Map();
-      rows.forEach((r) => {
-        if (!map.has(r.station)) map.set(r.station, []);
-        map.get(r.station).push(r.cycleTime);
-      });
-
-      const names = Array.from(map.keys());
-      const lastList = map.get(names[names.length - 1]) ?? [];
-      const count = lastList.length;
-
-      const base = names.map((name) => {
-        const arr = map.get(name);
-        const n = arr.length;
-        const sum = arr.reduce((a, b) => a + b, 0);
-        return { name, n, avg: n ? sum / n : 0, sum };
-      });
-
-      const maxAvg = Math.max(...base.map((s) => s.avg), 0);
-      const totalAllSum = base.reduce((a, b) => a + b.sum, 0);
-      const leadIn = base.reduce((a, b) => a + b.avg, 0);
-      const totalTime =
-        count > 1 ? leadIn + (count - 1) * maxAvg : Math.max(...base.map((s) => s.sum), 0);
-      const overallCT = count > 0 ? totalTime / count : 0;
-
-      const stations = base.map((s) => ({
-        ...s,
-        idle: Math.max(0, (maxAvg - s.avg) * s.n),
-        eff: maxAvg > 0 ? (s.avg / maxAvg) * 100 : 0,
-        share: totalAllSum > 0 ? (s.sum / totalAllSum) * 100 : 0,
-        bottleneck: maxAvg > 0 && Math.abs(s.avg - maxAvg) < 1e-9
-      }));
-
-      return { count, totalTime, overallCT, stations };
-    }
-
-    function renderPage() {
-      const active = getActiveRows();
-      const res = calcStep3(active);
-      renderProcessFlow(res.stations, active);
-
-      if (!active.length) {
-        ui.outCount.textContent = "-";
-        ui.outTotalTime.textContent = "-";
-        ui.outOverallCT.textContent = "-";
-        ui.stationRows.innerHTML = `<tr><td colspan="7" class="empty">目前勾選條件無資料</td></tr>`;
-        return;
-      }
-
-      ui.outCount.textContent = String(res.count);
-      ui.outTotalTime.textContent = res.totalTime.toFixed(1);
-      ui.outOverallCT.textContent = res.overallCT.toFixed(2);
-
-      ui.stationRows.innerHTML = res.stations
-        .map(
-          (s) => `
-          <tr>
-            <td>${s.name}${s.bottleneck ? `<span class="badge">瓶頸站</span>` : ""}</td>
-            <td>${s.n}</td>
-            <td>${s.avg.toFixed(2)}</td>
-            <td>${s.sum.toFixed(1)}</td>
-            <td>${s.idle.toFixed(1)}</td>
-            <td>${s.eff.toFixed(1)}%</td>
-            <td>${s.share.toFixed(1)}%</td>
-          </tr>
-        `
-        )
+          return `<tr>${tds.join("")}</tr>`;
+        })
         .join("");
     }
 
-    function applyRows(rows, sourceName) {
-      if (!rows.length) {
-        setMsg(`「${sourceName}」中沒有有效的工作站與加工時間資料。`, "err");
-        return;
-      }
-      appState.rows = rows;
-      appState.selectedGroups.clear();
-      appState.selectedTrial = "__ALL__";
-      appState.overrideTrialLabel = null;
-      refreshFilters();
-      renderPage();
-      const groups = Array.from(new Set(rows.map((r) => r.group))).join(", ");
-      const trials = Array.from(new Set(rows.map((r) => r.trial))).join(", ");
-      setMsg(`已從「${sourceName}」載入 ${rows.length} 筆資料（組別：${groups}｜場次：${trials}）。`, "ok");
-    }
+    function renderDashboard() {
+      const target = Math.max(1, Number(els.targetInput.value) || 10);
+      const allEvents = state.data.event || [];
+      const events = allEvents.filter((e) => !state.selectedStation || e.station_id === state.selectedStation);
+      const wipRows = state.data.station_wip || [];
+      const flowRows = state.data.station_flow || [];
+      const runRows = state.data.production_run || [];
+      const timelineRows = state.data.wip_timeline || [];
 
-    async function runSync(rowsToSync, labelText, overrideLabel = null) {
-      if (!rowsToSync.length) {
-        setMsg("目前沒有符合條件可同步的資料，請先載入資料或勾選組別。", "err");
-        return;
-      }
-      appState.overrideTrialLabel = overrideLabel;
-      const res = calcStep3(rowsToSync);
-      renderProcessFlow(res.stations, rowsToSync);
-
-      const bridge = getBridge();
-      ui.btnSyncCurrentFilter.disabled = true;
-      ui.btnSyncSelectedGroupsAllTrials.disabled = true;
-      ui.btnSyncCustomTrial.disabled = true;
-      setMsg(`正在同步「${labelText}」（共 ${rowsToSync.length} 筆）至 Supabase (event)...`);
-      try {
-        await bridge.syncToSupabase(rowsToSync, "event", "completed");
-        setMsg(`已成功同步「${labelText}」共 ${rowsToSync.length} 筆至 Supabase (event)，流程圖已同步更新。`, "ok");
-      } catch (err) {
-        setMsg(err.message, "err");
-      } finally {
-        ui.btnSyncCurrentFilter.disabled = false;
-        ui.btnSyncSelectedGroupsAllTrials.disabled = false;
-        ui.btnSyncCustomTrial.disabled = false;
-      }
-    }
-
-    ui.btnSyncCurrentFilter.addEventListener("click", () => {
-      const active = getActiveRows();
-      const groupsText = appState.selectedGroups.size
-        ? Array.from(appState.selectedGroups).join(", ")
-        : "未勾選組別";
-      const trialText =
-        appState.selectedTrial === "__ALL__" ? "全部場次" : `第 ${appState.selectedTrial} 次`;
-      runSync(active, `${groupsText} / ${trialText}`, null);
-    });
-
-    ui.btnSyncSelectedGroupsAllTrials.addEventListener("click", () => {
-      const rows = getSelectedGroupsAllTrialsRows();
-      const groupsText = appState.selectedGroups.size
-        ? Array.from(appState.selectedGroups).join(", ")
-        : "全部組別";
-      runSync(rows, `${groupsText} / 全部場次`, null);
-    });
-
-    ui.btnSyncCustomTrial.addEventListener("click", () => {
-      const rawInput = String(ui.customTrialInput.value || "").trim();
-      const cleaned = rawInput.replace(/[^\d.-]/g, "");
-      const targetTrial = cleaned !== "" ? Number(cleaned) : rawInput;
-      if (!targetTrial) {
-        setMsg("請先在「指定場次」輸入要同步的場次編號（例如 4 或 5）。", "err");
-        return;
-      }
-      const baseRows = getSelectedGroupsAllTrialsRows();
-      const overridden = baseRows.map((r) => ({ ...r, trial: targetTrial }));
-      const groupsText = appState.selectedGroups.size
-        ? Array.from(appState.selectedGroups).join(", ")
-        : "全部組別";
-      runSync(overridden, `${groupsText} / 指定第 ${targetTrial} 次`, String(targetTrial));
-    });
-
-    ui.fileInput.addEventListener("change", async (e) => {
-      const file = e.target.files?.[0];
-      if (!file) return;
-      try {
-        const lower = file.name.toLowerCase();
-        let raw = [];
-        if (lower.endsWith(".json")) {
-          const text = await file.text();
-          const parsed = JSON.parse(text);
-          raw = Array.isArray(parsed)
-            ? parsed
-            : parsed.ta1_events ?? parsed.data ?? parsed.records ?? [];
-        } else if (lower.endsWith(".csv")) {
-          const text = await file.text();
-          raw = parseCSV(text);
-        } else if (lower.endsWith(".xlsx") || lower.endsWith(".xls")) {
-          raw = await parseExcel(file);
-        } else {
-          throw new Error("僅支援 .csv、.json、.xlsx 或 .xls 檔案");
+      const flowNameMap = {};
+      for (const f of flowRows) {
+        if (f.station_id && !flowNameMap[f.station_id]) {
+          flowNameMap[f.station_id] = f.station_name || f.next_station_id || "";
         }
-        const bridge = getBridge();
-        applyRows(bridge.normalizeRecords(raw), file.name);
-      } catch (err) {
-        setMsg(`檔案解析失敗：${err.message}`, "err");
-      } finally {
-        e.target.value = "";
       }
-    });
 
-    ui.btnLoadFromSupabase.addEventListener("click", async () => {
-      const bridge = getBridge();
-      ui.btnLoadFromSupabase.disabled = true;
-      setMsg("正在從 Supabase (event) 讀取資料...");
+      const wipMap = {};
+      for (const w of wipRows) {
+        if (w.station_id && !String(w.station_id).endsWith("_LIMIT") && w.station_id !== "GROUP_MODE") {
+          wipMap[w.station_id] = {
+            input_wip: Number(w.input_wip) || 0,
+            output_wip: Number(w.output_wip) || 0
+          };
+        }
+      }
+
+      let totalInputWip = 0;
+      let totalActive = 0;
+
+      const cardsHtml = SEVEN_STATIONS.map((st) => {
+        const stEvents = allEvents.filter((e) => e.station_id === st);
+        const completedEv = stEvents.filter((e) => e.status === "COMPLETED");
+        const activeEv = stEvents.filter((e) => e.status === "IN_PROGRESS");
+
+        const durations = completedEv
+          .map((e) => Number(e.duration_sec))
+          .filter((n) => !Number.isNaN(n) && n >= 0);
+
+        const avgCt = durations.length
+          ? (durations.reduce((a, b) => a + b, 0) / durations.length).toFixed(1)
+          : "-";
+
+        const latestCompleted = [...completedEv].sort((a, b) =>
+          String(b.finish_time || "").localeCompare(String(a.finish_time || ""))
+        )[0];
+        const lastCt = latestCompleted && latestCompleted.duration_sec != null
+          ? `${Number(latestCompleted.duration_sec).toFixed(1)}s`
+          : "-";
+
+        const wInfo = wipMap[st] || { input_wip: 0, output_wip: 0 };
+        const doneCount = Math.max(completedEv.length, wInfo.output_wip);
+        const pct = Math.min(100, Math.round((doneCount / target) * 100));
+
+        totalInputWip += wInfo.input_wip;
+        totalActive += activeEv.length;
+
+        const isSelected = state.selectedStation === st ? "selected" : "";
+        const pillClass = activeEv.length > 0 ? "st-pill active" : "st-pill";
+        const pillText = activeEv.length > 0 ? `作業中 ${activeEv.length}` : "待機/完成";
+
+        return `
+          <div class="st-card ${isSelected}" data-station="${st}">
+            <div class="st-top">
+              <span class="st-code">${st}</span>
+              <span class="${pillClass}">${pillText}</span>
+            </div>
+            <div class="st-name">${esc(flowNameMap[st] || "工作站")}</div>
+            <div class="progress-bar"><div class="progress-fill" style="width:${pct}%"></div></div>
+            <div style="display:flex;justify-content:space-between;font-size:0.75rem;color:#cbd5e1;">
+              <span>完成 ${doneCount} / ${target}</span>
+              <span>${pct}%</span>
+            </div>
+            <div class="st-metrics">
+              <div class="st-metric"><span>站前 WIP</span><strong>${wInfo.input_wip}</strong></div>
+              <div class="st-metric"><span>平均 CT</span><strong>${avgCt === "-" ? "-" : avgCt + "s"}</strong></div>
+              <div class="st-metric"><span>站後累計</span><strong>${doneCount}</strong></div>
+              <div class="st-metric"><span>最新 CT</span><strong>${lastCt}</strong></div>
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      els.stationsGrid.innerHTML = cardsHtml;
+      els.stationsGrid.querySelectorAll(".st-card").forEach((card) => {
+        card.addEventListener("click", () => {
+          const st = card.getAttribute("data-station");
+          state.selectedStation = state.selectedStation === st ? "" : st;
+          renderDashboard();
+        });
+      });
+
+      const allCompleted = allEvents.filter((e) => e.status === "COMPLETED");
+      const allDurs = allCompleted
+        .map((e) => Number(e.duration_sec))
+        .filter((n) => !Number.isNaN(n) && n >= 0);
+
+      const overallAvgCt = allDurs.length
+        ? `${(allDurs.reduce((a, b) => a + b, 0) / allDurs.length).toFixed(1)}s`
+        : "0.0s";
+
+      const latestEv = [...allCompleted].sort((a, b) =>
+        String(b.finish_time || "").localeCompare(String(a.finish_time || ""))
+      )[0];
+
+      els.kpiTotalWip.textContent = String(totalInputWip + totalActive);
+      els.kpiActiveJobs.textContent = `站前備料 ${totalInputWip} • 作業中 ${totalActive}`;
+      els.kpiAvgCt.textContent = overallAvgCt;
+      els.kpiLatestCt.textContent = latestEv && latestEv.duration_sec != null
+        ? `最新完工：${latestEv.station_id || ""} ${Number(latestEv.duration_sec).toFixed(1)}s`
+        : "最新完工：-";
+      els.kpiCompleted.textContent = String(allCompleted.length);
+      els.kpiTotalEvents.textContent = `事件總筆數：${allEvents.length}`;
+
+      const selectedRun = runRows.find((r) => String(r.id) === els.runSelect.value) || runRows[0];
+      els.kpiRunStatus.textContent = selectedRun ? (selectedRun.status || "-") : "-";
+      els.kpiFlowKey.textContent = selectedRun ? `flow_key：${selectedRun.flow_key || "-"}` : "flow_key：全部";
+
+      const filteredTimeline = timelineRows.filter((t) =>
+        !state.selectedStation ||
+        t.from_station === state.selectedStation ||
+        t.to_station === state.selectedStation ||
+        t.station_id === state.selectedStation
+      );
+      els.timelineCount.textContent = `${filteredTimeline.length} 筆紀錄`;
+      renderTable(els.timelineHead, els.timelineBody, filteredTimeline, [
+        "event_clock", "group_id", "flow_key", "buffer_id", "event_type", "delta_wip", "wip_after"
+      ]);
+
+      const activeDetailKey = els.detailTableSelect.value;
+      const detailRows = activeDetailKey === "event" ? events : (state.data[activeDetailKey] || []);
+      els.detailTitle.textContent = state.selectedStation
+        ? `資料表明細：${activeDetailKey}（已篩選 ${state.selectedStation}）`
+        : `資料表明細：${activeDetailKey}`;
+      els.detailCount.textContent = `${detailRows.length} 筆`;
+
+      renderTable(els.detailHead, els.detailBody, detailRows, [
+        "id", "group_id", "station_id", "product_id", "status", "duration_sec", "wip_before_start", "wip_after_finish", "start_clock", "finish_clock"
+      ]);
+
+      els.jsonBox.textContent = JSON.stringify(detailRows, null, 2);
+    }
+
+    async function syncAll() {
+      els.errBox.textContent = "";
+      setConnStatus(true, "即時同步中...");
+      const baseUrl = normalizeBaseUrl(state.url);
+      const results = await Promise.allSettled(
+        TABLES.map(async (t) => ({ t, rows: await fetchTable(t) }))
+      );
+
+      const errs = [];
+      for (const r of results) {
+        if (r.status === "fulfilled") {
+          state.data[r.value.t] = r.value.rows;
+        } else {
+          errs.push(r.reason.message || String(r.reason));
+        }
+      }
+
+      const now = new Date().toLocaleTimeString("zh-Hant", { hour12: false });
+      els.syncMeta.textContent = `最後同步：${now} • Endpoint: ${baseUrl}`;
+
+      if (errs.length === 0) {
+        setConnStatus(true, "即時連線正常");
+      } else if (errs.length < TABLES.length) {
+        setConnStatus(false, "部分資料表錯誤");
+        els.errBox.textContent = errs.join("\n");
+      } else {
+        setConnStatus(false, "連線失敗");
+        els.errBox.textContent = errs.join("\n");
+      }
+
+      renderRunOptions();
+      renderDashboard();
+    }
+
+    function connectRealtime() {
+      if (state.ws) {
+        state.ws.close();
+        state.ws = null;
+      }
+      clearTimeout(state.wsTimer);
+
       try {
-        const cloudRaw = await bridge.fetchFromSupabase("event");
-        applyRows(bridge.normalizeRecords(cloudRaw), "Supabase (event)");
-      } catch (err) {
-        setMsg(err.message, "err");
-      } finally {
-        ui.btnLoadFromSupabase.disabled = false;
+        const host = new URL(normalizeBaseUrl(state.url)).host;
+        const wsUrl = `wss://${host}/realtime/v1/websocket?apikey=${encodeURIComponent(state.key.trim())}&vsn=1.0.0`;
+        const ws = new WebSocket(wsUrl);
+        state.ws = ws;
+
+        ws.onopen = () => {
+          TABLES.forEach((tbl, idx) => {
+            ws.send(JSON.stringify({
+              topic: `realtime:public:${tbl}`,
+              event: "phx_join",
+              payload: { config: { broadcast: { ack: false }, postgres_changes: [{ event: "*", schema: "public", table: tbl }] } },
+              ref: String(idx + 1)
+            }));
+          });
+          ws.send(JSON.stringify({ topic: "phoenix", event: "heartbeat", payload: {}, ref: "hb" }));
+        };
+
+        ws.onmessage = (ev) => {
+          try {
+            const msg = JSON.parse(ev.data);
+            if (msg.event === "postgres_changes") {
+              syncAll();
+            }
+          } catch (_) {}
+        };
+
+        ws.onerror = () => {};
+        ws.onclose = () => {
+          state.wsTimer = setTimeout(connectRealtime, 10000);
+        };
+      } catch (_) {}
+    }
+
+    function resetTimer() {
+      if (state.timer) {
+        clearInterval(state.timer);
+        state.timer = null;
       }
+      const ms = Number(els.intervalSelect.value);
+      if (ms > 0) {
+        state.timer = setInterval(syncAll, ms);
+      }
+    }
+
+    els.saveConnBtn.addEventListener("click", () => {
+      state.url = normalizeBaseUrl(els.urlInput.value);
+      state.key = els.keyInput.value.trim();
+      localStorage.setItem("sb_rest_url", state.url);
+      localStorage.setItem("sb_rest_key", state.key);
+      connectRealtime();
+      syncAll();
     });
 
-    ui.btnLoadSample.addEventListener("click", () => {
-      const sample = [
-        { group_id: "G03", run_code: "3", station_id: "ST01", duration_sec: 12 },
-        { group_id: "G03", run_code: "4", station_id: "ST01", duration_sec: 14 },
-        { group_id: "G03", run_code: "5", station_id: "ST01", duration_sec: 11 },
-        { group_id: "G04", run_code: "3", station_id: "ST01", duration_sec: 6.12 },
-        { group_id: "G04", run_code: "3", station_id: "ST02", duration_sec: 7.28 },
-        { group_id: "G04", run_code: "3", station_id: "ST03", duration_sec: 6.47 }
-      ];
-      applyRows(getBridge().normalizeRecords(sample), "多組別與多場次範例資料");
+    els.resetConnBtn.addEventListener("click", () => {
+      state.url = DEFAULT_URL;
+      state.key = DEFAULT_KEY;
+      els.urlInput.value = DEFAULT_URL;
+      els.keyInput.value = DEFAULT_KEY;
+      localStorage.removeItem("sb_rest_url");
+      localStorage.removeItem("sb_rest_key");
+      connectRealtime();
+      syncAll();
     });
 
-    ui.btnAllGroups.addEventListener("click", () => {
-      appState.overrideTrialLabel = null;
-      appState.selectedGroups = new Set(appState.rows.map((r) => r.group));
-      refreshFilters();
-      renderPage();
+    els.syncBtn.addEventListener("click", syncAll);
+    els.groupInput.addEventListener("change", syncAll);
+    els.runSelect.addEventListener("change", syncAll);
+    els.targetInput.addEventListener("input", renderDashboard);
+    els.detailTableSelect.addEventListener("change", renderDashboard);
+    els.intervalSelect.addEventListener("change", resetTimer);
+    els.clearStationBtn.addEventListener("click", () => {
+      state.selectedStation = "";
+      renderDashboard();
     });
 
-    ui.btnNoGroups.addEventListener("click", () => {
-      appState.overrideTrialLabel = null;
-      appState.selectedGroups.clear();
-      refreshFilters();
-      renderPage();
+    els.exportBtn.addEventListener("click", () => {
+      const k = els.detailTableSelect.value;
+      const blob = new Blob([JSON.stringify(state.data[k] || [], null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${k}_realtime.json`;
+      a.click();
+      URL.revokeObjectURL(url);
     });
 
-    ui.trialSelect.addEventListener("change", (e) => {
-      appState.overrideTrialLabel = null;
-      appState.selectedTrial = e.target.value;
-      renderPage();
+    els.toggleJsonBtn.addEventListener("click", () => {
+      els.jsonBox.style.display = els.jsonBox.style.display === "none" ? "block" : "none";
     });
+
+    els.urlInput.value = state.url;
+    els.keyInput.value = state.key;
+    syncAll();
+    connectRealtime();
+    resetTimer();
   </script>
 </body>
 </html>
